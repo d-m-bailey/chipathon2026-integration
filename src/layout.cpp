@@ -17,6 +17,7 @@
     
 */
 
+#include <cstdint>
 #include <cmath>
 #include <iostream>
 #include "logging.h"

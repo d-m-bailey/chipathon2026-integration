@@ -20,6 +20,7 @@
 #ifndef config_reader_h
 #define config_reader_h
 
+#include <cstdint>
 #include<list>
 #include<vector>
 #include<array>

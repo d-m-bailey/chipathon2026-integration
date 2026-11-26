@@ -20,6 +20,7 @@
 #ifndef lef_reader_h
 #define lef_reader_h
 
+#include <cstdint>
 #include<list>
 #include<vector>
 #include<string>
