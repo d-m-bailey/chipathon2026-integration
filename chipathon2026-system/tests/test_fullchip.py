@@ -17,6 +17,7 @@ from chipathon2026_integration.fullchip import (
     transform_box,
     transform_slot,
     validate_padring_cell_orientations,
+    write_integrated_component_lef,
     write_top_verilog,
 )
 from chipathon2026_integration.constants import IO_CELLS
@@ -314,3 +315,22 @@ def test_top_verilog_separates_input_pad_and_core_net(tmp_path: Path):
     assert ".RST(A01_RST__CORE)" in text
     assert ".W13(A01_VDD)" in text
     assert "W13_DVDD" not in text
+
+
+def test_integrated_component_lef_defines_padring_and_project_macros(tmp_path: Path):
+    request = ProjectRequest("A01", "A", "NW")
+    placement = SimpleNamespace(
+        artifacts=SimpleNamespace(request=request),
+        integrated_top="A01_user_top",
+    )
+    chip = ChipRequest("demo", _base_chip(tmp_path), 10, (request,))
+    output = tmp_path / "demo_components.lef"
+
+    write_integrated_component_lef(output, chip, [placement])
+
+    text = output.read_text(encoding="utf-8")
+    assert "MACRO demo_padring" in text
+    assert "SIZE 2935 BY 2935 ;" in text
+    assert "MACRO A01_user_top" in text
+    assert "SIZE 1110 BY 1110 ;" in text
+    assert text.endswith("END LIBRARY\n")

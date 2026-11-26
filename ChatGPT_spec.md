@@ -1154,6 +1154,13 @@ KLayout to convert between source and destination DBUs. Do not read project GDS
 files directly into the destination layout, assume a common source DBU,
 manually rescale integer geometry, or create a duplicate project placement in
 addition to the DEF component.
+Generate and load an abstract LEF that explicitly defines the integrated
+padring top and every team-prefixed project top macro before reading the
+integrated DEF. Macro sizes come from the chip DIEAREA and selected block
+variants, with `SYMMETRY X Y R90`. Do not rely on KLayout's version-dependent
+behavior for undefined DEF component macros. The abstract LEF creates no mask
+geometry; all physical geometry still comes from the separately imported GDS
+hierarchies.
 When the integrated GDS adds top-level project-pin text from the authoritative
 pin CSV, suppress or remove text created by the DEF reader on that label layer
 first. The final top cell must contain exactly one label per CSV row at the CSV

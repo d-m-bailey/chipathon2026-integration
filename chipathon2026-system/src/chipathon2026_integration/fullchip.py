@@ -812,6 +812,48 @@ def write_integrated_def(
     path.write_text("\n".join(lines), encoding="utf-8")
 
 
+def write_integrated_component_lef(
+    path: Path, chip: ChipRequest, placements: Iterable[Placement],
+) -> None:
+    """Write abstract macros required to import the integrated top-level DEF."""
+    diearea = chip.diearea
+    components = [
+        (
+            f"{chip.name}_padring",
+            diearea[2] - diearea[0],
+            diearea[3] - diearea[1],
+        )
+    ]
+    for placement in placements:
+        variant = chip.variant(placement.artifacts.request.variant)
+        components.append(
+            (placement.integrated_top, variant.width, variant.height)
+        )
+    names = [name for name, _width, _height in components]
+    if len(names) != len(set(names)):
+        raise ConfigError("integrated component LEF contains duplicate macro names")
+
+    lines = [
+        "VERSION 5.8 ;",
+        'DIVIDERCHAR "/" ;',
+        'BUSBITCHARS "[]" ;',
+    ]
+    for name, width, height in components:
+        width_text = format(Decimal(str(width)), "f")
+        height_text = format(Decimal(str(height)), "f")
+        lines.extend([
+            f"MACRO {name}",
+            "  CLASS BLOCK ;",
+            f"  FOREIGN {name} ;",
+            "  ORIGIN 0 0 ;",
+            f"  SIZE {width_text} BY {height_text} ;",
+            "  SYMMETRY X Y R90 ;",
+            f"END {name}",
+        ])
+    lines.extend(["END LIBRARY", ""])
+    path.write_text("\n".join(lines), encoding="utf-8")
+
+
 def write_top_verilog(path: Path, chip: ChipRequest, placements: Iterable[Placement]) -> None:
     placements = tuple(placements)
     physical_ports = []

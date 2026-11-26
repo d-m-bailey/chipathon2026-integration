@@ -453,6 +453,16 @@ the integrated top-level DEF with the required LEFs into this canonical
 placements and orientations. Populate the DEF-created padring and project
 component cells by copying their GDS hierarchies into those destination cells.
 
+Before reading the integrated DEF, generate an abstract component LEF that
+defines `<chip_name>_padring` and every team-prefixed integrated project top
+cell as `CLASS BLOCK` macros with their authoritative block dimensions and
+`SYMMETRY X Y R90`. Supply this LEF alongside the process I/O LEFs. The DEF
+reader must never depend on a KLayout version implicitly creating undefined
+component macros. Disable generated outlines and other LEF geometry so these
+abstract macros establish only the component hierarchy, dimensions,
+placements, and orientations; the separately imported GDS remains the sole
+source of mask geometry.
+
 The required project import sequence is:
 
 1. Create a fresh source `pya.Layout` for one project.

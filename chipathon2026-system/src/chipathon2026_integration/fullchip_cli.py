@@ -18,6 +18,7 @@ from .fullchip import (
     load_chip_request,
     rewrite_pin_csv,
     validate_padring_cell_orientations,
+    write_integrated_component_lef,
     write_integrated_def,
     write_top_verilog,
 )
@@ -220,10 +221,12 @@ def main(argv: list[str] | None = None) -> int:
         ], "chip padring GDS conversion")
         pin_rows = rewrite_pin_csv(raw_csv, pin_csv, placements)
         integrated_def = output / f"{chip.name}.def"
+        component_lef = output / f"{chip.name}_components.lef"
         top_verilog = output / f"{chip.name}.v"
         integrated_gds = output / f"{chip.name}.gds"
         cell_map = output / f"{chip.name}_cell_names.json"
         write_integrated_def(integrated_def, chip, placements, ring_def)
+        write_integrated_component_lef(component_lef, chip, placements)
         write_top_verilog(top_verilog, chip, placements)
         gds_manifest = {
             "chip_name": chip.name,
@@ -231,7 +234,7 @@ def main(argv: list[str] | None = None) -> int:
             "dbu_microns": str(args.def_dbu), "padring_gds": str(ring_gds),
             "padring_top": f"{chip.name}_padring", "pin_csv": str(pin_csv),
             "integrated_def": str(integrated_def),
-            "lef_files": [str(path) for path in lef_paths],
+            "lef_files": [str(component_lef), *[str(path) for path in lef_paths]],
             "tech_file": str(tech_file), "layer_map": str(layer_map),
             "pin_text_layer": args.pin_text_layer, "pin_text_datatype": args.pin_text_datatype,
             "cell_name_map": str(cell_map), "projects": placement_docs,
@@ -252,7 +255,7 @@ def main(argv: list[str] | None = None) -> int:
         json_dump(report_json, validation)
         outputs = [
             cfg_path, map_yaml, map_json, ring_def, ring_verilog, ring_gds,
-            pin_csv, integrated_def, top_verilog, integrated_gds, cell_map,
+            pin_csv, integrated_def, component_lef, top_verilog, integrated_gds, cell_map,
             gds_manifest_path, report_json, report_text,
         ]
         manifest = {
