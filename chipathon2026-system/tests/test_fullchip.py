@@ -21,7 +21,10 @@ from chipathon2026_integration.fullchip import (
     write_top_verilog,
 )
 from chipathon2026_integration.constants import IO_CELLS
-from chipathon2026_integration.fullchip_cli import main as fullchip_main
+from chipathon2026_integration.fullchip_cli import (
+    _gds_lef_paths,
+    main as fullchip_main,
+)
 from chipathon2026_integration.fullchip_lvs_cli import parser as lvs_parser
 from chipathon2026_integration.project_defs_cli import build_command, parser as project_defs_parser
 from chipathon2026_integration.virtual_def import BLOCK_VARIANTS
@@ -85,6 +88,30 @@ def test_fullchip_rejects_noncanonical_destination_dbu(tmp_path: Path):
     ]) == 1
     report = (tmp_path / "output/integration_validation.json").read_text(encoding="utf-8")
     assert "requires --def-dbu 0.005" in report
+
+
+def test_gds_manifest_uses_component_lef_basename_and_absolute_process_lefs(
+    tmp_path: Path, monkeypatch,
+):
+    monkeypatch.chdir(tmp_path)
+    paths = _gds_lef_paths(
+        Path("build/integrated/demo_components.lef"),
+        Path("build/integrated/demo.def"),
+        [Path("pdk/io.lef")],
+    )
+    assert paths == [
+        "demo_components.lef",
+        str(tmp_path / "pdk/io.lef"),
+    ]
+
+
+def test_component_lef_must_share_integrated_def_directory(tmp_path: Path):
+    with pytest.raises(ConfigError, match="must be in the integrated DEF directory"):
+        _gds_lef_paths(
+            tmp_path / "other/demo_components.lef",
+            tmp_path / "integrated/demo.def",
+            [],
+        )
 
 
 def test_lvs_cli_has_no_separate_configuration_generation_action():

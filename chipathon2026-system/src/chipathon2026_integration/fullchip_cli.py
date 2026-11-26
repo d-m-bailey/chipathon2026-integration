@@ -65,6 +65,20 @@ def _run(command: list[str], context: str) -> None:
         raise ConfigError(f"{context} failed: {exc}") from exc
 
 
+def _gds_lef_paths(
+    component_lef: Path, integrated_def: Path, process_lefs,
+) -> list[str]:
+    """Return LEF paths safe for KLayout's DEF-relative resolver."""
+    if component_lef.resolve().parent != integrated_def.resolve().parent:
+        raise ConfigError(
+            "integrated component LEF must be in the integrated DEF directory"
+        )
+    return [
+        component_lef.name,
+        *[str(path.resolve()) for path in process_lefs],
+    ]
+
+
 def _inspection_manifest(artifacts) -> dict:
     return {
         "projects": [
@@ -234,7 +248,12 @@ def main(argv: list[str] | None = None) -> int:
             "dbu_microns": str(args.def_dbu), "padring_gds": str(ring_gds),
             "padring_top": f"{chip.name}_padring", "pin_csv": str(pin_csv),
             "integrated_def": str(integrated_def),
-            "lef_files": [str(component_lef), *[str(path) for path in lef_paths]],
+            # KLayout resolves LEF paths relative to the DEF directory.  The
+            # generated component LEF is colocated with the DEF, so its
+            # basename is sufficient; external process LEFs remain absolute.
+            "lef_files": _gds_lef_paths(
+                component_lef, integrated_def, lef_paths,
+            ),
             "tech_file": str(tech_file), "layer_map": str(layer_map),
             "pin_text_layer": args.pin_text_layer, "pin_text_datatype": args.pin_text_datatype,
             "cell_name_map": str(cell_map), "projects": placement_docs,

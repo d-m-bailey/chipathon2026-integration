@@ -462,6 +462,12 @@ component macros. Disable generated outlines and other LEF geometry so these
 abstract macros establish only the component hierarchy, dimensions,
 placements, and orientations; the separately imported GDS remains the sole
 source of mask geometry.
+Write the generated component LEF in the same directory as the integrated DEF
+and store only its basename in the GDS-assembly manifest. KLayout resolves that
+basename against the imported DEF's directory. Process LEFs outside that
+directory must use absolute paths. Never store an output-root-relative path
+such as `build/integrated/<chip>_components.lef`, because KLayout would prefix
+it with the DEF directory a second time.
 
 The required project import sequence is:
 
