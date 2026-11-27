@@ -255,6 +255,13 @@ The equivalent DEF orientations are:
 | SE | S | reflection across both chip axes / 180-degree rotation |
 | SW | FS | reflection across the chip X axis |
 
+The DEF component coordinate for every quadrant is the lower-left corner of
+the fully transformed project block bounding box. With explicit abstract LEF
+macro dimensions loaded, KLayout applies the required width/height translation
+for `FN`, `S`, and `FS` internally. The generator must not instead write the
+reflection-axis/right-or-top anchor, because that applies the macro-size offset
+twice and moves reflected projects out of their assigned blocks.
+
 The transform applies consistently to:
 
 - project PR boundaries;

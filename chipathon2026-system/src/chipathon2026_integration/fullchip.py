@@ -695,13 +695,23 @@ def _def_transform(
 ) -> tuple[int, int, str]:
     variant = chip.variant(placement.artifacts.request.variant)
     ox, oy = variant.origin
-    x1, y1, x2, y2 = chip.diearea
-    values = {
-        "NW": (ox, oy, "N"), "NE": (x1 + x2 - ox, oy, "FN"),
-        "SE": (x1 + x2 - ox, y1 + y2 - oy, "S"),
-        "SW": (ox, y1 + y2 - oy, "FS"),
+    transformed = transform_box(
+        (ox, oy, ox + variant.width, oy + variant.height),
+        placement.artifacts.request.quadrant,
+        chip.diearea,
+    )
+    orientation = {
+        "NW": "N", "NE": "FN", "SE": "S", "SW": "FS",
     }[placement.artifacts.request.quadrant]
-    return _micron_to_dbu(values[0], units, "project X"), _micron_to_dbu(values[1], units, "project Y"), values[2]
+    # KLayout interprets a DEF component location as the lower-left corner of
+    # its placed bounding box, then applies the LEF-macro-size adjustment for
+    # FN/S/FS internally.  Supplying the reflection anchor here would apply
+    # the width/height offset twice now that all component macros have LEFs.
+    return (
+        _micron_to_dbu(transformed[0], units, "project X"),
+        _micron_to_dbu(transformed[1], units, "project Y"),
+        orientation,
+    )
 
 
 def interface_pins(placement: Placement) -> list[dict[str, Any]]:

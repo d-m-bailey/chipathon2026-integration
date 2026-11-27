@@ -6,6 +6,7 @@ import pytest
 from chipathon2026_integration.errors import ConfigError
 from chipathon2026_integration.fullchip import (
     BLOCKAGE_RE,
+    _def_transform,
     BaseChipDefinition,
     BaseVariantGeometry,
     ChipRequest,
@@ -112,6 +113,26 @@ def test_component_lef_must_share_integrated_def_directory(tmp_path: Path):
             tmp_path / "integrated/demo.def",
             [],
         )
+
+
+@pytest.mark.parametrize(
+    ("quadrant", "expected"),
+    [
+        ("NW", (70000, 295000, "N")),
+        ("NE", (295000, 295000, "FN")),
+        ("SE", (295000, 70000, "S")),
+        ("SW", (70000, 70000, "FS")),
+    ],
+)
+def test_integrated_def_transform_uses_transformed_bbox_lower_left(
+    tmp_path: Path, quadrant: str, expected: tuple[int, int, str],
+):
+    request = ProjectRequest("A01", "A", quadrant)
+    placement = SimpleNamespace(
+        artifacts=SimpleNamespace(request=request),
+    )
+    chip = ChipRequest("demo", _base_chip(tmp_path), 10, (request,))
+    assert _def_transform(chip, placement, 200) == expected
 
 
 def test_lvs_cli_has_no_separate_configuration_generation_action():

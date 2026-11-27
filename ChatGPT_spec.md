@@ -1161,6 +1161,11 @@ variants, with `SYMMETRY X Y R90`. Do not rely on KLayout's version-dependent
 behavior for undefined DEF component macros. The abstract LEF creates no mask
 geometry; all physical geometry still comes from the separately imported GDS
 hierarchies.
+Write each integrated project DEF component at the lower-left corner of its
+fully transformed block bounding box. Once the abstract LEF supplies the macro
+width and height, KLayout performs the orientation-dependent `FN`, `S`, and
+`FS` translation internally. Do not also encode the right/top reflection
+anchor in the DEF coordinate, which would double the size-dependent offset.
 Write this generated LEF beside the integrated DEF and use only its basename in
 the GDS-assembly manifest. KLayout resolves the basename against the DEF
 directory. Use absolute paths for external process LEFs; do not use an
