@@ -622,10 +622,15 @@ def generate_lvs_configs(
             values = _as_list(original.get(key), key)
             rewritten = []
             for value in values:
-                new_value = _rewrite_source(value, original, team, team_root)
+                if not value.strip():
+                    continue
+                new_value = (
+                    _rewrite_source(value, original, team, team_root)
+                    if key in SOURCE_KEYS else value
+                )
                 if new_value not in rewritten:
                     rewritten.append(new_value)
-                if new_value.startswith(f"${team_upper}_ROOT/"):
+                if key in SOURCE_KEYS and new_value.startswith(f"${team_upper}_ROOT/"):
                     local_sources.append(team_root / new_value.split("/", 1)[1])
             if rewritten:
                 fragment[key] = rewritten

@@ -1058,6 +1058,10 @@ repository-relative path specified by `project.lvs_config`. Preserve it
 byte-for-byte, including all `UPRJ_ROOT` references. Integration, not download,
 creates a derived project configuration and rewrites `UPRJ_ROOT` to
 `<TEAM>_ROOT` there.
+Treat extraction settings such as `LVS_NOFLATTEN`, `LVS_FLATTEN`,
+`EXTRACT_FLATGLOB`, `EXTRACT_ABSTRACT`, and `LVS_IGNORE` as cell names or
+patterns, not source-file paths. Apply file existence and root rewriting only
+to `LVS_SPICE_FILES` and `LVS_VERILOG_FILES`.
 
 Full-chip integration generates `build/integrated/lvs_config.json`. It defines
 each included `<TEAM>_ROOT`, includes

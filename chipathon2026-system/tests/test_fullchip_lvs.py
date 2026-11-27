@@ -65,6 +65,7 @@ def _write_inputs(tmp_path: Path, *, conflict: bool = False):
             "LAYOUT_FILE": f"$UPRJ_ROOT/gds/{source_top}.gds",
             "LVS_VERILOG_FILES": ["$UPRJ_ROOT/verilog/top.v"],
             "LVS_SPICE_FILES": [""],
+            "LVS_NOFLATTEN": ["gf180mcu_fd_ip_sram__sram256x8m8wm1"],
         }), encoding="utf-8")
         projects.append({"team": team, "source_top": source_top,
                          "integrated_top": source_top if source_top.startswith(team) else f"{team}_{source_top}"})
@@ -138,6 +139,9 @@ def test_generates_hierarchical_configs_and_renamed_top_wrapper(tmp_path: Path):
     ]
     fragment = json.loads((output / "configs/A01_lvs_config.json").read_text(encoding="utf-8"))
     assert fragment["LVS_VERILOG_FILES"] == ["$A01_ROOT/verilog/top.v"]
+    assert fragment["LVS_NOFLATTEN"] == [
+        "gf180mcu_fd_ip_sram__sram256x8m8wm1"
+    ]
     assert "A01_ROOT" not in fragment
     wrapper = output / "wrappers/A01.v"
     assert "module A01_core (a);" in wrapper.read_text(encoding="utf-8")

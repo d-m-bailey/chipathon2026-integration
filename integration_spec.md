@@ -1004,7 +1004,9 @@ integrated top-level configuration defines it.
 
 Project extraction and comparison settings required by that project, including
 `EXTRACT_FLATGLOB`, `EXTRACT_ABSTRACT`, `LVS_FLATTEN`, `LVS_NOFLATTEN`, and
-`LVS_IGNORE`, are preserved.  Project `LAYOUT_FILE`, `TOP_LAYOUT`, and other
+`LVS_IGNORE`, are preserved as cell-name/pattern lists and must never be
+resolved or validated as filesystem paths. Only `LVS_SPICE_FILES` and
+`LVS_VERILOG_FILES` receive project-root path rewriting. Project `LAYOUT_FILE`, `TOP_LAYOUT`, and other
 project-run scalar values must not override the integrated top-level values.
 The derived project files act as hierarchical source/configuration fragments;
 the generated chip-level file owns the final integrated layout and top-cell
