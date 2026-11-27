@@ -464,6 +464,24 @@ complete assembled top hierarchy into it with `copy_tree`. KLayout performs
 the DBU conversion. Verify that the physical bounding box is unchanged, and
 export only this 0.001-micron layout.
 
+Run GF180 dummy-fill generation as a mandatory post-integration stage. Vendor
+Luighi Viton-Zorrilla's patched KLayout scripts from
+`LuighiV/globalfoundries-pdk-libs-gf180mcu_fd_pr`, pinned to commit
+`a263527893d34f0ea6b533508fbc878df54561ef`, rather than modifying the installed
+PDK. Assembly writes `<chip_name>_unfilled.gds`; `fill_all.rb` adds hierarchical
+dummy COMP, Poly2, and Metal1 through Metal5 fill and writes the public
+`<chip_name>.gds` with `no_scribe_line=true`. Reopen the filled GDS and require
+the expected sole top cell, globally unique cell names, no context helper
+cells, and a 0.001-micron DBU before generating LVS configuration.
+
+The final hierarchy separates fill from the LVS view. The fill-free
+`<chip_name>_lvs` cell contains the padring and all project instances. The
+public `<chip_name>` top contains exactly one `<chip_name>_lvs` instance plus
+the generated fill-cell instances. Top-level LVS reads the final filled GDS but
+sets `TOP_LAYOUT` to `<chip_name>_lvs` and `TOP_SOURCE` to `<chip_name>`, so
+Magic does not traverse or extract the dummy-fill hierarchy. `LAYOUT_FILE`
+continues to name `<chip_name>.gds` and must not be derived from `TOP_LAYOUT`.
+
 Before reading the integrated DEF, generate an abstract component LEF that
 defines `<chip_name>_padring` and every team-prefixed integrated project top
 cell as `CLASS BLOCK` macros with their authoritative block dimensions and

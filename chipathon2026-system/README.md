@@ -24,10 +24,19 @@ placement validation; project-DEF sizing uses the physical-content bounding
 box described in the specification.
 
 Full-chip GDS assembly uses the integrated DEF as the placement authority and
-requires `UNITS DISTANCE MICRONS 200`. The final layout DBU is 0.005 microns.
+requires `UNITS DISTANCE MICRONS 200`. Assembly uses a 0.005-micron DBU and the
+final layout uses a 0.001-micron DBU.
 Each padring/project GDS is read into a separate KLayout database and copied
 into its DEF-created destination cell so KLayout converts differing source
 DBUs without flattening the hierarchy.
+
+After assembly, the bundled GF180 scripts under `scripts/gf180_fill` generate
+dummy COMP, Poly2, and Metal1-Metal5 fill. The unfilled layout is retained as
+`<chip>_unfilled.gds`; `<chip>.gds` is the validated filled layout consumed by
+top-level LVS. Override the pinned script with `FILL_SCRIPT=...` when needed.
+Within the final GDS, `<chip>_lvs` contains only the padring and projects. The
+public `<chip>` top wraps that cell and the fill hierarchy. LVS selects the
+fill-free `<chip>_lvs` cell so Magic does not process dummy fill.
 
 ## What is implemented
 

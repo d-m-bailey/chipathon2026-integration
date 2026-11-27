@@ -47,6 +47,10 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--klayout", type=Path, default=Path("klayout"))
     p.add_argument("--def2stream", type=Path, default=REPOSITORY_ROOT / "Workshop_CASS/def2stream.py")
     p.add_argument("--gds-script", type=Path, default=SYSTEM_ROOT / "scripts/fullchip_gds.py")
+    p.add_argument(
+        "--fill-script", type=Path,
+        default=SYSTEM_ROOT / "scripts/gf180_fill/fill_all.rb",
+    )
     p.add_argument("--def-dbu", type=float, default=0.005)
     p.add_argument("--outline-layer", type=int, default=0)
     p.add_argument("--outline-datatype", type=int, default=0)
@@ -63,6 +67,16 @@ def _run(command: list[str], context: str) -> None:
         subprocess.run(command, text=True, check=True)
     except (OSError, subprocess.CalledProcessError) as exc:
         raise ConfigError(f"{context} failed: {exc}") from exc
+
+
+def _fill_command(
+    klayout: Path, fill_script: Path, unfilled_gds: Path, filled_gds: Path,
+) -> list[str]:
+    return [
+        str(klayout), "-b", "-zz", "-r", str(fill_script),
+        "-rd", f"input={unfilled_gds}", "-rd", f"output={filled_gds}",
+        "-rd", "no_scribe_line=true",
+    ]
 
 
 def _gds_lef_paths(
@@ -237,6 +251,7 @@ def main(argv: list[str] | None = None) -> int:
         integrated_def = output / f"{chip.name}.def"
         component_lef = output / f"{chip.name}_components.lef"
         top_verilog = output / f"{chip.name}.v"
+        unfilled_gds = output / f"{chip.name}_unfilled.gds"
         integrated_gds = output / f"{chip.name}.gds"
         cell_map = output / f"{chip.name}_cell_names.json"
         write_integrated_def(integrated_def, chip, placements, ring_def)
@@ -262,19 +277,31 @@ def main(argv: list[str] | None = None) -> int:
         json_dump(gds_manifest_path, gds_manifest)
         _run([
             str(args.klayout), "-b", "-rd", "mode=build",
-            "-rd", f"manifest={gds_manifest_path}", "-rd", f"output={integrated_gds}",
+            "-rd", f"manifest={gds_manifest_path}", "-rd", f"output={unfilled_gds}",
             "-r", str(args.gds_script),
         ], "integrated GDS assembly")
+        if not args.fill_script.is_file():
+            raise ConfigError(f"GF180 fill script not found: {args.fill_script}")
+        _run(_fill_command(
+            args.klayout, args.fill_script, unfilled_gds, integrated_gds,
+        ), "integrated GDS fill generation")
+        _run([
+            str(args.klayout), "-b", "-rd", "mode=validate",
+            "-rd", f"input={integrated_gds}", "-rd", f"chip_name={chip.name}",
+            "-r", str(args.gds_script),
+        ], "filled GDS validation")
         cell_name_data = json.loads(cell_map.read_text(encoding="utf-8"))
         dbu_conversion = cell_name_data.get("dbu_conversion")
         if not isinstance(dbu_conversion, dict):
             raise ConfigError("integrated GDS assembly did not report DBU conversion results")
         validation["checks"]["source_and_destination_dbu_conversion"] = "pass"
+        validation["checks"]["post_integration_fill_generation"] = "pass"
         validation["dbu_conversion"] = dbu_conversion
         json_dump(report_json, validation)
         outputs = [
             cfg_path, map_yaml, map_json, ring_def, ring_verilog, ring_gds,
-            pin_csv, integrated_def, component_lef, top_verilog, integrated_gds, cell_map,
+            pin_csv, integrated_def, component_lef, top_verilog, unfilled_gds,
+            integrated_gds, cell_map,
             gds_manifest_path, report_json, report_text,
         ]
         manifest = {
@@ -288,6 +315,14 @@ def main(argv: list[str] | None = None) -> int:
             "pad_orientations": orientation_records,
             "destination_dbu_microns": "0.001",
             "def_assembly_dbu_microns": "0.005",
+            "fill": {
+                "script": str(args.fill_script),
+                "script_sha256": file_sha256(args.fill_script),
+                "unfilled_gds": str(unfilled_gds),
+                "filled_gds": str(integrated_gds),
+                "no_scribe_line": True,
+                "lvs_layout_cell": f"{chip.name}_lvs",
+            },
             "dbu_conversion": dbu_conversion,
             "pin_count": len(pin_rows), "pin_text_layer": [args.pin_text_layer, args.pin_text_datatype],
             "validation_report": str(report_json),

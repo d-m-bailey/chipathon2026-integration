@@ -16,6 +16,7 @@ PDK_ROOT ?= /foss/pdks
 PDK ?= gf180mcuD
 TECH_PDK ?= $(PDK_ROOT)/$(PDK)
 KLAYOUT ?= klayout
+FILL_SCRIPT ?= $(MAKEFILE_DIR)scripts/gf180_fill/fill_all.rb
 PYTHON ?= python3
 FULLCHIP ?= env PYTHONPATH=$(MAKEFILE_DIR)src $(PYTHON) -m chipathon2026_integration.fullchip_cli
 DEF_DBU ?= 0.005
@@ -44,6 +45,7 @@ all:
 		--pdk-root $(PDK_ROOT) \
 		--pdk $(PDK) \
 		--klayout $(KLAYOUT) \
+		--fill-script $(FILL_SCRIPT) \
 		--def-dbu $(DEF_DBU) \
 		--outline-layer $(OUTLINE_LAYER) \
 		--outline-datatype $(OUTLINE_DATATYPE) \

@@ -1168,6 +1168,17 @@ addition to the DEF component.
 After assembly, copy the complete top hierarchy into a separate layout whose
 DBU is 0.001 microns. KLayout must perform this conversion through `copy_tree`;
 verify unchanged physical bounds and export the 0.001-micron layout.
+Run the vendored LuighiV GF180 fill scripts at pinned commit
+`a263527893d34f0ea6b533508fbc878df54561ef` as the mandatory post-integration
+stage. Preserve `<chip>_unfilled.gds` and write the filled public `<chip>.gds`
+with dummy COMP, Poly2, and Metal1-Metal5 fill using `no_scribe_line=true`.
+Validate the filled top name, unique hierarchy names, absence of KLayout
+context cells, and 0.001-micron DBU before setting up top-level LVS.
+Keep fill outside a dedicated `<chip>_lvs` layout cell. That cell contains the
+padring and projects but no generated fill hierarchy. The public `<chip>` cell
+wraps `<chip>_lvs` and owns the fill instances. Top-level LVS uses
+`TOP_LAYOUT=<chip>_lvs`, `TOP_SOURCE=<chip>`, and the filled `<chip>.gds`,
+preventing Magic from processing fill while preserving a single tapeout GDS.
 Generate and load an abstract LEF that explicitly defines the integrated
 padring top and every team-prefixed project top macro before reading the
 integrated DEF. Macro sizes come from the chip DIEAREA and selected block

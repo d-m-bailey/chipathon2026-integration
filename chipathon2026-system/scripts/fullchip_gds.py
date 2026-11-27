@@ -251,7 +251,8 @@ def build_gds(manifest, output):
     # without changing physical coordinates or dimensions.
     final_layout = pya.Layout()
     final_layout.dbu = output_dbu
-    final_top = final_layout.create_cell(manifest["chip_name"])
+    lvs_cell_name = manifest["chip_name"] + "_lvs"
+    final_top = final_layout.create_cell(lvs_cell_name)
     assembled_bbox = box_microns(top.dbbox())
     final_top.copy_tree(top)
     final_bbox = box_microns(final_top.dbbox())
@@ -260,6 +261,10 @@ def build_gds(manifest, output):
             "final GDS bounding box changed during DBU conversion: %s -> %s"
             % (assembled_bbox, final_bbox)
         )
+    public_top = final_layout.create_cell(manifest["chip_name"])
+    public_top.insert(
+        pya.CellInstArray(final_top.cell_index(), pya.Trans(0, 0))
+    )
     require_unique_cell_names(final_layout, "final 0.001-micron conversion")
 
     options = pya.SaveLayoutOptions()
@@ -278,7 +283,7 @@ def build_gds(manifest, output):
         raise RuntimeError("exported GDS contains duplicate cell names")
     if any("KLAYOUTCONTEXT" in name for name in names):
         raise RuntimeError("exported GDS contains KLayout context helper cells")
-    check_top = check.cell(manifest["chip_name"])
+    check_top = check.cell(lvs_cell_name)
     check_layer = check.find_layer(int(manifest["pin_text_layer"]), int(manifest["pin_text_datatype"]))
     exported_labels = []
     if check_top is not None and check_layer is not None:
@@ -292,18 +297,61 @@ def build_gds(manifest, output):
     write_json(manifest["cell_name_map"], {
         "destination_dbu_microns": final_layout.dbu,
         "def_assembly_dbu_microns": target.dbu,
+        "lvs_layout_cell": lvs_cell_name,
         "dbu_conversion": dbu_report,
         "projects": name_map,
         "exported_cells": names,
     })
 
 
+def validate_final_gds(filename, chip_name):
+    layout = pya.Layout()
+    layout.read(filename)
+    if abs(layout.dbu - 0.001) > 1e-12:
+        raise RuntimeError(
+            "filled GDS DBU %.12g is not 0.001 microns" % layout.dbu
+        )
+    tops = [cell.name for cell in layout.top_cells()]
+    if tops != [chip_name]:
+        raise RuntimeError(
+            "filled GDS top cells are %s, expected only %s" % (tops, chip_name)
+        )
+    names = [cell.name for cell in layout.each_cell()]
+    if len(names) != len(set(names)):
+        raise RuntimeError("filled GDS contains duplicate cell names")
+    if any("KLAYOUTCONTEXT" in name for name in names):
+        raise RuntimeError("filled GDS contains KLayout context helper cells")
+    lvs_name = chip_name + "_lvs"
+    lvs_cell = layout.cell(lvs_name)
+    if lvs_cell is None:
+        raise RuntimeError("filled GDS is missing fill-free LVS cell %s" % lvs_name)
+    top = layout.cell(chip_name)
+    if top is None or direct_instance_count(top, lvs_cell.cell_index()) != 1:
+        raise RuntimeError("filled GDS top must contain exactly one %s instance" % lvs_name)
+    fill_names = {
+        "COMP_FILL", "POLY2_FILL", "METAL1_FILL", "METAL2_FILL",
+        "METAL3_FILL", "METAL4_FILL", "METAL5_FILL",
+    }
+    direct_children = {
+        layout.cell(instance.cell_index).name for instance in lvs_cell.each_inst()
+    }
+    unexpected = sorted(fill_names & direct_children)
+    if unexpected:
+        raise RuntimeError(
+            "LVS cell contains dummy-fill hierarchy: %s" % ", ".join(unexpected)
+        )
+
+
 mode_value = required("mode")
-manifest_value = read_json(required("manifest"))
-output_value = required("output")
 if mode_value == "inspect":
+    manifest_value = read_json(required("manifest"))
+    output_value = required("output")
     inspect_projects(manifest_value, output_value)
 elif mode_value == "build":
+    manifest_value = read_json(required("manifest"))
+    output_value = required("output")
     build_gds(manifest_value, output_value)
+elif mode_value == "validate":
+    validate_final_gds(required("input"), required("chip_name"))
 else:
-    raise RuntimeError("mode must be inspect or build")
+    raise RuntimeError("mode must be inspect, build, or validate")

@@ -23,6 +23,7 @@ from chipathon2026_integration.fullchip import (
 )
 from chipathon2026_integration.constants import IO_CELLS
 from chipathon2026_integration.fullchip_cli import (
+    _fill_command,
     _gds_lef_paths,
     main as fullchip_main,
 )
@@ -113,6 +114,19 @@ def test_component_lef_must_share_integrated_def_directory(tmp_path: Path):
             tmp_path / "integrated/demo.def",
             [],
         )
+
+
+def test_fill_is_a_post_integration_stage(tmp_path: Path):
+    command = _fill_command(
+        Path("klayout"), Path("fill_all.rb"),
+        tmp_path / "demo_unfilled.gds", tmp_path / "demo.gds",
+    )
+    assert command == [
+        "klayout", "-b", "-zz", "-r", "fill_all.rb",
+        "-rd", f"input={tmp_path / 'demo_unfilled.gds'}",
+        "-rd", f"output={tmp_path / 'demo.gds'}",
+        "-rd", "no_scribe_line=true",
+    ]
 
 
 @pytest.mark.parametrize(
