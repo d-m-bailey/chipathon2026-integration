@@ -119,21 +119,11 @@ def resolve_project_data(data_root: Path, team: str) -> tuple[Path, Path, Path]:
     team_root = data_root / team
     info_path = team_root / "info.yaml"
     info = load_info(info_path)
-    # The downloader canonicalizes the remotely referenced configuration to
-    # this fixed location.  Keep reading project.lvs_config above so malformed
-    # participant metadata is still rejected.
-    get_lvs_config_reference(info)
-    lvs_path = team_root / "lvs_config.json"
+    reference = normalize_repo_path(get_lvs_config_reference(info))
+    lvs_path = team_root / reference
     if not lvs_path.is_file():
         raise ConfigError(f"{team}: project LVS configuration not found: {lvs_path}")
     config = load_lvs_config(lvs_path)
-    project_variable = f"{team.upper()}_ROOT"
-    layout_value = config.get("LAYOUT_FILE")
-    if isinstance(layout_value, str):
-        layout_value = layout_value.replace(
-            f"${{{project_variable}}}", "${UPRJ_ROOT}"
-        ).replace(f"${project_variable}", "$UPRJ_ROOT")
-        config = {**config, "LAYOUT_FILE": layout_value}
     layout_reference = normalize_repo_path(get_layout_file(config))
     gds_path = team_root / layout_reference
     if not gds_path.is_file():

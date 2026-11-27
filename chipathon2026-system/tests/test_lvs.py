@@ -35,17 +35,17 @@ def test_cycle_rejected():
 
 def test_project_data_preserves_repository_relative_gds_path(tmp_path):
     team = tmp_path / "A01"
-    team.mkdir(parents=True)
+    (team / "checks").mkdir(parents=True)
     (team / "layout/final").mkdir(parents=True)
     (team / "info.yaml").write_text(
         "project:\n  lvs_config: checks/lvs_config.json\n", encoding="utf-8"
     )
-    (team / "lvs_config.json").write_text(
-        '{"TOP_LAYOUT":"chip", "LAYOUT_FILE":"$A01_ROOT/layout/final/chip.gds"}\n',
+    (team / "checks/lvs_config.json").write_text(
+        '{"TOP_LAYOUT":"chip", "LAYOUT_FILE":"$UPRJ_ROOT/layout/final/chip.gds"}\n',
         encoding="utf-8",
     )
     gds = team / "layout/final/chip.gds"
     gds.write_bytes(b"gds")
     assert resolve_project_data(tmp_path, "A01") == (
-        team / "info.yaml", team / "lvs_config.json", gds
+        team / "info.yaml", team / "checks/lvs_config.json", gds
     )

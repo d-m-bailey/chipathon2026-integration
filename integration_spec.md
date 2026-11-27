@@ -185,8 +185,8 @@ quadrant when all geometry and spacing checks pass.
 For each team, the subsystem reads:
 
 - `data/<team>/info.yaml` from an overrideable common data root;
-- the canonical `data/<team>/lvs_config.json`; `project.lvs_config` names its
-  remote source but never changes this local destination;
+- the downloaded project `lvs_config.json` at the repository-relative path
+  named by `project.lvs_config` in that `info.yaml`;
 - the project GDS at the repository-relative path obtained by expanding
   `LAYOUT_FILE` in that `lvs_config.json`; and
 - the previously generated canonical project DEF for the requested variant
@@ -783,8 +783,8 @@ every team/repository entry in `repo.list`, the same invocation shall download:
 - `info.yaml`;
 - the optional export-control document named by `project.export_control` in
   that `info.yaml`;
-- the `lvs_config.json` named remotely by `project.lvs_config`, saved locally
-  as `data/<TEAM>/lvs_config.json` regardless of its remote path;
+- the `lvs_config.json` named by `project.lvs_config`, saved below
+  `data/<TEAM>` at that same repository-relative path;
 - the GDS named by the resolved `LAYOUT_FILE`;
 - every nonempty path in `LVS_SPICE_FILES`; and
 - every nonempty path in `LVS_VERILOG_FILES`.
@@ -978,10 +978,11 @@ available for other integrations.
 
 ### 19.4 Rewritten project configurations
 
-During download, write the remotely selected configuration to the canonical
-local path `data/<TEAM>/lvs_config.json`. Rewrite every occurrence of the
-variable name `UPRJ_ROOT` to `<TEAM>_ROOT`; preserve all other configuration
-content and record the remote path in the download manifest.
+The downloader preserves the selected configuration byte-for-byte below
+`data/<TEAM>` at the repository-relative path named by `project.lvs_config`.
+It must not rewrite `UPRJ_ROOT` or otherwise modify the downloaded file.
+During integration, generate a derived configuration named
+`<TEAM>_lvs_config.json` below the integration LVS configuration directory.
 
 Every source path rooted at `$UPRJ_ROOT` is rewritten to the corresponding
 team-root variable while preserving the repository-relative suffix.  For
@@ -997,7 +998,7 @@ becomes:
 $A01_ROOT/team_src/magic/chip_top_golden.spice
 ```
 
-The rewritten path must resolve to a downloaded regular file. Project
+The rewritten path must resolve to a downloaded regular file. Derived project
 configurations reference, but do not define, their `<TEAM>_ROOT` variable; the
 integrated top-level configuration defines it.
 
@@ -1005,9 +1006,9 @@ Project extraction and comparison settings required by that project, including
 `EXTRACT_FLATGLOB`, `EXTRACT_ABSTRACT`, `LVS_FLATTEN`, `LVS_NOFLATTEN`, and
 `LVS_IGNORE`, are preserved.  Project `LAYOUT_FILE`, `TOP_LAYOUT`, and other
 project-run scalar values must not override the integrated top-level values.
-The downloaded project files act as hierarchical source/configuration
-fragments; the generated chip-level file owns the final integrated layout and
-top-cell settings.
+The derived project files act as hierarchical source/configuration fragments;
+the generated chip-level file owns the final integrated layout and top-cell
+settings.
 
 ### 19.5 Integrated top-level configuration
 
@@ -1015,9 +1016,10 @@ Generate `build/integrated/lvs_config.json`, hierarchically including in
 deterministic order:
 
 1. `$LVS_ROOT/tech/$PDK/lvs_config.chipathon_io.json`; and
-2. `data/<TEAM>/lvs_config.json` for every integrated project.
+2. one derived `<TEAM>_lvs_config.json` for every integrated project.
 
-It shall set `TOP_LAYOUT` and `TOP_SOURCE` to the integrated chip name,
+It shall set `TOP_SOURCE` to the integrated chip name and `TOP_LAYOUT` to the
+fill-free `<chip_name>_lvs` cell,
 `LAYOUT_FILE` to the integrated GDS, and add the generated padring and chip-level
 structural Verilog in leaf-to-root order.  Project netlists precede the padring
 and chip-level wrappers.  The emitted configuration must contain no unresolved

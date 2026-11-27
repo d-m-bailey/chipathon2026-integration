@@ -56,13 +56,14 @@ def _write_inputs(tmp_path: Path, *, conflict: bool = False):
         (data / team / "info.yaml").write_text(
             "project:\n  lvs_config: remote/config/lvs_config.json\n", encoding="utf-8"
         )
-        config = data / team / "lvs_config.json"
+        config = data / team / "remote/config/lvs_config.json"
+        config.parent.mkdir(parents=True)
         config.write_text(json.dumps({
             "STD_CELL_LIBRARY": "gf180mcu_fd_sc_mcu7t5v0",
             "TOP_SOURCE": source_top,
             "TOP_LAYOUT": source_top,
-            "LAYOUT_FILE": f"${team}_ROOT/gds/{source_top}.gds",
-            "LVS_VERILOG_FILES": [f"${team}_ROOT/verilog/top.v"],
+            "LAYOUT_FILE": f"$UPRJ_ROOT/gds/{source_top}.gds",
+            "LVS_VERILOG_FILES": ["$UPRJ_ROOT/verilog/top.v"],
             "LVS_SPICE_FILES": [""],
         }), encoding="utf-8")
         projects.append({"team": team, "source_top": source_top,
@@ -122,6 +123,10 @@ def test_generates_hierarchical_configs_and_renamed_top_wrapper(tmp_path: Path):
     )
     top = json.loads((integrated / "lvs_config.json").read_text(encoding="utf-8"))
     assert top["INCLUDE_CONFIGS"][0] == "$LVS_ROOT/tech/$PDK/lvs_config.chipathon_io.json"
+    assert top["INCLUDE_CONFIGS"][1:] == [
+        "$LVS_BUILD_ROOT/configs/A01_lvs_config.json",
+        "$LVS_BUILD_ROOT/configs/B02_lvs_config.json",
+    ]
     assert top["TOP_SOURCE"] == "demo"
     assert top["TOP_LAYOUT"] == "demo_lvs"
     assert top["LAYOUT_FILE"] == f"{integrated.resolve()}/$TOP_SOURCE.gds"
@@ -131,7 +136,7 @@ def test_generates_hierarchical_configs_and_renamed_top_wrapper(tmp_path: Path):
         str((integrated / "demo_padring.v").resolve()),
         f"{integrated.resolve()}/$TOP_SOURCE.v",
     ]
-    fragment = json.loads((data / "A01/lvs_config.json").read_text(encoding="utf-8"))
+    fragment = json.loads((output / "configs/A01_lvs_config.json").read_text(encoding="utf-8"))
     assert fragment["LVS_VERILOG_FILES"] == ["$A01_ROOT/verilog/top.v"]
     assert "A01_ROOT" not in fragment
     wrapper = output / "wrappers/A01.v"
@@ -164,7 +169,7 @@ def test_standard_cell_definition_conflict_is_silent(tmp_path: Path):
 
 def test_lvs_generation_rejects_nonempty_spice_files_to_fix(tmp_path: Path):
     integration, data, integrated, output, lvs_root = _write_inputs(tmp_path)
-    config_path = data / "A01/lvs_config.json"
+    config_path = data / "A01/remote/config/lvs_config.json"
     config = json.loads(config_path.read_text(encoding="utf-8"))
     config["LVS_SPICE_FILES_TO_FIX"] = ["$UPRJ_ROOT/cdl/fix.spice"]
     config_path.write_text(json.dumps(config), encoding="utf-8")
@@ -227,9 +232,12 @@ def test_unified_download_preserves_repository_paths_and_replaces_team_trees(tmp
     assert not (data / "A01/obsolete.txt").exists()
     assert (data / "A01/layout/core.gds").is_file()
     assert (data / "A01/netlist/core.v").is_file()
-    assert (data / "A01/lvs_config.json").is_file()
-    downloaded_config = json.loads((data / "A01/lvs_config.json").read_text())
-    assert downloaded_config["LAYOUT_FILE"] == "$A01_ROOT/layout/core.gds"
+    assert (data / "A01/checks/lvs_config.json").is_file()
+    downloaded_config = json.loads((data / "A01/checks/lvs_config.json").read_text())
+    assert downloaded_config["LAYOUT_FILE"] == "$UPRJ_ROOT/layout/core.gds"
+    assert (data / "A01/checks/lvs_config.json").read_bytes() == json.dumps(
+        configs["owner/a01"]
+    ).encode()
     assert (data / "export_control/A01_export.pdf").read_bytes() == (
         b"downloaded:owner/a01:docs/export.pdf\n"
     )
