@@ -1063,11 +1063,15 @@ Treat extraction settings such as `LVS_NOFLATTEN`, `LVS_FLATTEN`,
 patterns, not source-file paths. Apply file existence and root rewriting only
 to `LVS_SPICE_FILES` and `LVS_VERILOG_FILES`.
 
-Full-chip integration generates `build/integrated/lvs_config.json`. It defines
+Full-chip integration generates the authoritative
+`build/integrated/lvs/<chip_name>_lvs_config.json`. It defines
 each included `<TEAM>_ROOT`, includes
 `$LVS_ROOT/tech/$PDK/lvs_config.chipathon_io.json` followed by each derived
 project configuration in the integration LVS directory, and sets `TOP_SOURCE`, `TOP_LAYOUT`, `LAYOUT_FILE`, and
 the integrated structural-Verilog inputs for the selected chip.
+Do not generate a shared `build/integrated/lvs_config.json`. Manifests and LVS
+runs use the chip-specific file so configurations for other chips are not
+overwritten.
 The generated LVS environment uses runtime directories named with the actual
 `TOP_SOURCE` value: `WORK_ROOT=$HOME/work/<TOP_SOURCE>`,
 `LOG_ROOT=$HOME/logs/<TOP_SOURCE>`, and

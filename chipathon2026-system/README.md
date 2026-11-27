@@ -185,6 +185,10 @@ chipathon-integrate generate-project-def \
 Full-chip integration automatically generates the hierarchical LVS
 configurations, wrappers, manifest, and sourceable environment below
 `$(OUTPUT_ROOT)/lvs`. No separate LVS-environment generation target is needed.
+The authoritative top-level configuration is
+`$(OUTPUT_ROOT)/lvs/<chip_name>_lvs_config.json`; the integration manifest and
+LVS runner use that chip-specific path. No shared
+`$(OUTPUT_ROOT)/lvs_config.json` is generated.
 After downloading participant data and building the integrated chip, run
 device-level LVS with:
 

@@ -673,7 +673,10 @@ def generate_lvs_configs(
     for required in (ring_v, top_v, layout):
         if not required.is_file():
             raise ConfigError(f"missing integrated LVS input: {required}")
-    top_config = integrated_root / "lvs_config.json"
+    # Keep an authoritative configuration per integrated chip. A single
+    # integrated output directory can contain several chips, so using only
+    # integrated_root/lvs_config.json would overwrite the preceding chip.
+    top_config = output_root / f"{chip.name}_lvs_config.json"
     build_var = "$LVS_BUILD_ROOT"
     def local_source(path: str) -> str:
         source = Path(path).resolve()

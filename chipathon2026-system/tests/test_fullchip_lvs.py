@@ -122,7 +122,10 @@ def test_generates_hierarchical_configs_and_renamed_top_wrapper(tmp_path: Path):
     manifest = generate_lvs_configs(
         integration, data, integrated, output, lvs_root, tmp_path / "pdks", "gf180mcuD"
     )
-    top = json.loads((integrated / "lvs_config.json").read_text(encoding="utf-8"))
+    chip_top_config = output / "demo_lvs_config.json"
+    top = json.loads(chip_top_config.read_text(encoding="utf-8"))
+    assert manifest["top_config"] == str(chip_top_config)
+    assert not (integrated / "lvs_config.json").exists()
     assert top["INCLUDE_CONFIGS"][0] == "$LVS_ROOT/tech/$PDK/lvs_config.chipathon_io.json"
     assert top["INCLUDE_CONFIGS"][1:] == [
         "$LVS_BUILD_ROOT/configs/A01_lvs_config.json",

@@ -1014,8 +1014,9 @@ settings.
 
 ### 19.5 Integrated top-level configuration
 
-Generate `build/integrated/lvs_config.json`, hierarchically including in
-deterministic order:
+Generate an authoritative chip-specific configuration at
+`build/integrated/lvs/<chip_name>_lvs_config.json`, hierarchically including
+in deterministic order:
 
 1. `$LVS_ROOT/tech/$PDK/lvs_config.chipathon_io.json`; and
 2. one derived `<TEAM>_lvs_config.json` for every integrated project.
@@ -1034,6 +1035,10 @@ set of project-code variables, and the direct LVS runner passes those same
 values in its subprocess environment. Thus each derived project configuration
 only needs to replace `$UPRJ_ROOT` with `$<TEAM>_ROOT` while preserving the
 repository-relative suffix.
+
+Do not generate a shared `build/integrated/lvs_config.json`. Multiple chips may
+share `build/integrated`, so manifests and LVS execution must use the
+chip-specific configuration.
 
 ### 19.6 Renamed project-top wrappers
 
