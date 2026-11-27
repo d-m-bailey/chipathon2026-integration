@@ -326,12 +326,12 @@ def _download_project(
     if not isinstance(lvs_reference, str) or not lvs_reference.strip():
         raise ConfigError("info.yaml has no project.lvs_config")
     lvs_reference = _safe_repo_relative(lvs_reference, "project.lvs_config")
-    print(f"[{repo.team}] downloading {repo.name}@{revision}:{lvs_reference} -> {team_root / lvs_reference}", flush=True)
+    lvs_path = team_root / "lvs_config.json"
+    print(f"[{repo.team}] downloading {repo.name}@{revision}:{lvs_reference} -> {lvs_path}", flush=True)
     lvs_data = get_repo_file(session, repo.name, revision, lvs_reference)
-    lvs_path = team_root / lvs_reference
-    lvs_path.parent.mkdir(parents=True, exist_ok=True)
+    # Preserve the received file for diagnostics even if validation below
+    # rejects the project. A valid file is replaced with its canonical rewrite.
     lvs_path.write_bytes(lvs_data)
-    report_fields["lvs_config"] = str(lvs_path.resolve())
     try:
         config = json.loads(lvs_data)
     except json.JSONDecodeError as exc:
@@ -339,6 +339,25 @@ def _download_project(
     if not isinstance(config, dict):
         raise ConfigError("lvs_config.json top level is not a JSON object")
     _reject_deprecated_sources(config)
+
+    project_variable = f"{repo.team.upper()}_ROOT"
+    def rewrite_project_root(value: Any) -> Any:
+        if isinstance(value, str):
+            return value.replace(
+                "${UPRJ_ROOT}", f"${{{project_variable}}}"
+            ).replace("$UPRJ_ROOT", f"${project_variable}")
+        if isinstance(value, list):
+            return [rewrite_project_root(item) for item in value]
+        if isinstance(value, dict):
+            return {key: rewrite_project_root(item) for key, item in value.items()}
+        return value
+
+    rewritten_config = rewrite_project_root(config)
+    lvs_path.write_text(
+        json.dumps(rewritten_config, indent=2, sort_keys=False) + "\n",
+        encoding="utf-8",
+    )
+    report_fields["lvs_config"] = str(lvs_path.resolve())
 
     downloaded_paths: set[str] = set()
     missing_paths: set[str] = set()
@@ -416,8 +435,8 @@ def _download_project(
         "export_control": export_control,
         "export_control_status": report_fields["export_control"],
         "lvs_config": {"repository_path": lvs_reference,
-                       "local_path": str(lvs_path), "size": len(lvs_data),
-                       "sha256": hashlib.sha256(lvs_data).hexdigest()},
+                       "local_path": str(lvs_path), "size": lvs_path.stat().st_size,
+                       "sha256": file_sha256(lvs_path)},
         "source_files": sorted(source_files, key=lambda item: item["repository_path"]),
         "layout_file": {"repository_path": layout_relative,
                         "local_path": str(layout_path), "size": len(gds_data),
@@ -591,15 +610,14 @@ def generate_lvs_configs(
     *, base_chip: Path | None = None,
 ) -> dict[str, Any]:
     chip = load_chip_request(integration_yaml, base_chip_override=base_chip)
-    io_config = lvs_root / "tech" / pdk / "lvs_config.io.json"
+    io_config = lvs_root / "tech" / pdk / "lvs_config.chipathon_io.json"
     if not io_config.is_file():
         raise ConfigError(f"missing required I/O LVS configuration: {io_config}")
     placement_path = integrated_root / f"{chip.name}_placement_manifest.json"
     placement = json.loads(placement_path.read_text(encoding="utf-8"))
     placement_by_team = {item["team"].casefold(): item for item in placement.get("projects", [])}
     output_root.mkdir(parents=True, exist_ok=True)
-    configs_dir, wrappers_dir = output_root / "configs", output_root / "wrappers"
-    configs_dir.mkdir(exist_ok=True)
+    wrappers_dir = output_root / "wrappers"
     wrappers_dir.mkdir(exist_ok=True)
     project_configs, definitions, wrappers = [], {}, []
     all_spice, all_verilog = [], []
@@ -613,25 +631,34 @@ def generate_lvs_configs(
         _reject_deprecated_sources(original)
         team_root = data_root / team
         team_roots[team_upper] = team_root.resolve()
+        project_variable = f"{team_upper}_ROOT"
+        # Source discovery uses the existing UPRJ_ROOT resolver internally;
+        # downloaded configs have already been canonicalized to TEAM_ROOT.
+        resolved_original = {
+            key: (
+                value.replace(f"${{{project_variable}}}", "${UPRJ_ROOT}")
+                     .replace(f"${project_variable}", "$UPRJ_ROOT")
+                if isinstance(value, str) else
+                [
+                    item.replace(f"${{{project_variable}}}", "${UPRJ_ROOT}")
+                        .replace(f"${project_variable}", "$UPRJ_ROOT")
+                    if isinstance(item, str) else item
+                    for item in value
+                ] if isinstance(value, list) else value
+            )
+            for key, value in original.items()
+        }
         library = original.get("STD_CELL_LIBRARY")
         if isinstance(library, str) and library:
             standard_libraries.add(library)
-        fragment: dict[str, Any] = {}
         local_sources: list[Path] = []
         for key in LIST_KEYS:
-            values = _as_list(original.get(key), key)
-            rewritten = []
+            values = _as_list(resolved_original.get(key), key)
             for value in values:
-                new_value = _rewrite_source(value, original, team, team_root)
-                if new_value not in rewritten:
-                    rewritten.append(new_value)
+                new_value = _rewrite_source(value, resolved_original, team, team_root)
                 if new_value.startswith(f"${team_upper}_ROOT/"):
                     local_sources.append(team_root / new_value.split("/", 1)[1])
-            if rewritten:
-                fragment[key] = rewritten
-        project_config = configs_dir / f"{team}_lvs_config.json"
-        json_dump(project_config, fragment)
-        project_configs.append(project_config)
+        project_configs.append(lvs_path.resolve())
         participant_sources.update(path.resolve() for path in local_sources)
         for source_file in local_sources:
             for name, kind in _source_definitions(source_file):
@@ -668,8 +695,7 @@ def generate_lvs_configs(
     for required in (ring_v, top_v, layout):
         if not required.is_file():
             raise ConfigError(f"missing integrated LVS input: {required}")
-    top_config = output_root / f"{chip.name}_lvs_config.json"
-    integration_var = "$INTEGRATION_ROOT"
+    top_config = integrated_root / "lvs_config.json"
     build_var = "$LVS_BUILD_ROOT"
     def local_source(path: str) -> str:
         source = Path(path).resolve()
@@ -677,20 +703,32 @@ def generate_lvs_configs(
             return f"{build_var}/{source.relative_to(output_root.resolve()).as_posix()}"
         except ValueError:
             return str(source)
+    home = Path.home().resolve()
+    def portable_path(path: Path) -> str:
+        path = path.resolve()
+        try:
+            return f"$HOME/{path.relative_to(home).as_posix()}"
+        except ValueError:
+            return str(path)
+
     data = {
-        "INTEGRATION_ROOT": str(integrated_root.resolve()),
-        "LVS_BUILD_ROOT": str(output_root.resolve()),
-        **{f"{team}_ROOT": str(path) for team, path in team_roots.items()},
+        **{f"{team}_ROOT": portable_path(path) for team, path in team_roots.items()},
         "INCLUDE_CONFIGS": [
-            "$LVS_ROOT/tech/$PDK/lvs_config.io.json",
-            *[f"{build_var}/configs/{path.name}" for path in project_configs],
+            "$LVS_ROOT/tech/$PDK/lvs_config.chipathon_io.json",
+            *[portable_path(path) for path in project_configs],
         ],
         "TOP_SOURCE": chip.name, "TOP_LAYOUT": chip.name,
-        "LAYOUT_FILE": f"{integration_var}/{chip.name}.gds",
+        "EXTRACT_FLATGLOB": [""],
+        "EXTRACT_ABSTRACT": [""],
+        "LVS_FLATTEN": [""],
+        "LVS_NOFLATTEN": [""],
+        "LVS_IGNORE": [""],
+        "LAYOUT_FILE": f"{portable_path(integrated_root)}/$TOP_LAYOUT.gds",
         "LVS_SPICE_FILES": [local_source(path) for path in all_spice],
         "LVS_VERILOG_FILES": [
             *[local_source(path) for path in all_verilog],
-            f"{integration_var}/{chip.name}_padring.v", f"{integration_var}/{chip.name}.v",
+            portable_path(ring_v),
+            f"{portable_path(integrated_root)}/$TOP_SOURCE.v",
         ],
     }
     json_dump(top_config, data)

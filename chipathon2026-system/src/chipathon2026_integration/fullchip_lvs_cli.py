@@ -116,11 +116,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.action == "run":
             ensure_lvs_root(args.lvs_root)
         if args.action == "run":
-            config = args.output_root / f"{chip.name}_lvs_config.json"
-            if not config.is_file():
-                raise ConfigError(f"generated LVS configuration not found: {config}")
             manifest_path = args.output_root / f"{chip.name}_lvs_manifest.json"
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            config = Path(manifest.get("top_config", ""))
+            if not config.is_file():
+                raise ConfigError(f"generated LVS configuration not found: {config}")
             environment = manifest.get("environment")
             if not isinstance(environment, dict) or any(
                 not isinstance(key, str) or not isinstance(value, str)

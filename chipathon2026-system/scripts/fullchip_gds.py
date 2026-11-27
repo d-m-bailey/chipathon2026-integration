@@ -139,15 +139,16 @@ def copy_source_tree(destination, source_top, source_bbox, context):
 
 
 def build_gds(manifest, output):
-    canonical_dbu = 0.005
-    if abs(float(manifest["dbu_microns"]) - canonical_dbu) > 1e-12:
-        raise RuntimeError("integrated destination DBU must be 0.005 microns")
+    def_dbu = 0.005
+    output_dbu = 0.001
+    if abs(float(manifest["dbu_microns"]) - def_dbu) > 1e-12:
+        raise RuntimeError("integrated DEF DBU must be 0.005 microns")
     read_def_units(manifest["integrated_def"])
 
     technology = pya.Technology()
     technology.load(manifest["tech_file"])
     load_options = technology.load_layout_options
-    load_options.lefdef_config.dbu = canonical_dbu
+    load_options.lefdef_config.dbu = def_dbu
     load_options.lefdef_config.read_lef_with_def = False
     load_options.lefdef_config.lef_files = manifest["lef_files"]
     # This read establishes only the DEF hierarchy, placements and
@@ -168,9 +169,9 @@ def build_gds(manifest, output):
     load_options.lefdef_config.produce_via_geometry = False
 
     target = pya.Layout()
-    target.dbu = canonical_dbu
+    target.dbu = def_dbu
     target.read(manifest["integrated_def"], load_options)
-    if abs(target.dbu - canonical_dbu) > 1e-12:
+    if abs(target.dbu - def_dbu) > 1e-12:
         raise RuntimeError(
             "integrated DEF created destination DBU %.12g, expected 0.005" % target.dbu
         )
@@ -193,7 +194,8 @@ def build_gds(manifest, output):
 
     name_map = []
     dbu_report = {
-        "destination_dbu_microns": target.dbu,
+        "def_assembly_dbu_microns": target.dbu,
+        "destination_dbu_microns": output_dbu,
         "padring": {
             "source_dbu_microns": ring_layout.dbu,
             "source_bbox_microns": ring_bbox,
@@ -244,14 +246,30 @@ def build_gds(manifest, output):
                 pya.DText(row["project_pin_name"], float(row["x"]), float(row["y"]))
             )
 
+    # Assemble at the DEF grid, then copy the complete hierarchy into a fresh
+    # tapeout layout. copy_tree performs the 0.005 -> 0.001 micron conversion
+    # without changing physical coordinates or dimensions.
+    final_layout = pya.Layout()
+    final_layout.dbu = output_dbu
+    final_top = final_layout.create_cell(manifest["chip_name"])
+    assembled_bbox = box_microns(top.dbbox())
+    final_top.copy_tree(top)
+    final_bbox = box_microns(final_top.dbbox())
+    if not boxes_match(assembled_bbox, final_bbox):
+        raise RuntimeError(
+            "final GDS bounding box changed during DBU conversion: %s -> %s"
+            % (assembled_bbox, final_bbox)
+        )
+    require_unique_cell_names(final_layout, "final 0.001-micron conversion")
+
     options = pya.SaveLayoutOptions()
     options.write_context_info = False
-    target.write(output, options)
+    final_layout.write(output, options)
 
     check = pya.Layout()
     check.read(output)
-    if abs(check.dbu - canonical_dbu) > 1e-12:
-        raise RuntimeError("exported GDS DBU %.12g is not 0.005 microns" % check.dbu)
+    if abs(check.dbu - output_dbu) > 1e-12:
+        raise RuntimeError("exported GDS DBU %.12g is not 0.001 microns" % check.dbu)
     tops = [cell.name for cell in check.top_cells()]
     if tops != [manifest["chip_name"]]:
         raise RuntimeError("exported GDS top cells are %s, expected only %s" % (tops, manifest["chip_name"]))
@@ -272,7 +290,8 @@ def build_gds(manifest, output):
     if exported_labels != expected_labels:
         raise RuntimeError("exported GDS project-pin text does not match pin CSV")
     write_json(manifest["cell_name_map"], {
-        "destination_dbu_microns": target.dbu,
+        "destination_dbu_microns": final_layout.dbu,
+        "def_assembly_dbu_microns": target.dbu,
         "dbu_conversion": dbu_report,
         "projects": name_map,
         "exported_cells": names,

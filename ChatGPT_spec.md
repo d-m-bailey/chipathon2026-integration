@@ -1053,6 +1053,16 @@ name. Reject a project during download or LVS-environment generation when the
 field is nonempty. Accept a missing key, empty string, or empty list, and omit
 the deprecated field from generated configurations.
 
+Regardless of the remote path in `project.lvs_config`, save the downloaded
+configuration beside `info.yaml` as `data/<TEAM>/lvs_config.json`. Rewrite the
+variable name `UPRJ_ROOT` throughout that local JSON to `<TEAM>_ROOT`.
+
+Full-chip integration generates `build/integrated/lvs_config.json`. It defines
+each included `<TEAM>_ROOT`, includes
+`$LVS_ROOT/tech/$PDK/lvs_config.chipathon_io.json` followed by each canonical
+project configuration, and sets `TOP_SOURCE`, `TOP_LAYOUT`, `LAYOUT_FILE`, and
+the integrated structural-Verilog inputs for the selected chip.
+
 When saving downloaded metadata such as info.yaml, stale files should not silently be reused.
 
 The current command style is:
@@ -1143,17 +1153,21 @@ data/A01/info.yaml
 
 DATA\_ROOT and all build/tool/PDK paths must remain overrideable Make variables.
 DEF\_DBU defaults to 0.005 microns and must remain overrideable. The generated
-DEF therefore uses UNITS DISTANCE MICRONS 200, and the KLayout import/output DBU
-must be set to the same value.
+DEF therefore uses UNITS DISTANCE MICRONS 200. KLayout assembles from that DEF
+at 0.005 microns per DBU, then copies the completed hierarchy into a fresh
+final layout with 0.001 microns per DBU for GDS export.
 When assembling a combined chip from project GDS files, each source GDS must be
 read into its own `pya.Layout` so its declared source DBU is preserved. The
-destination chip layout is created from the integrated DEF at 0.005 microns per
+assembly chip layout is created from the integrated DEF at 0.005 microns per
 database unit (`UNITS DISTANCE MICRONS 200`). Copy each source hierarchy into
 its DEF-created destination project cell with KLayout `copy_tree`, allowing
 KLayout to convert between source and destination DBUs. Do not read project GDS
 files directly into the destination layout, assume a common source DBU,
 manually rescale integer geometry, or create a duplicate project placement in
 addition to the DEF component.
+After assembly, copy the complete top hierarchy into a separate layout whose
+DBU is 0.001 microns. KLayout must perform this conversion through `copy_tree`;
+verify unchanged physical bounds and export the 0.001-micron layout.
 Generate and load an abstract LEF that explicitly defines the integrated
 padring top and every team-prefixed project top macro before reading the
 integrated DEF. Macro sizes come from the chip DIEAREA and selected block

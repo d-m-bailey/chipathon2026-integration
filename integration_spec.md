@@ -185,8 +185,8 @@ quadrant when all geometry and spacing checks pass.
 For each team, the subsystem reads:
 
 - `data/<team>/info.yaml` from an overrideable common data root;
-- the original project `lvs_config.json` at the repository-relative path named
-  by `project.lvs_config` in that `info.yaml`;
+- the canonical `data/<team>/lvs_config.json`; `project.lvs_config` names its
+  remote source but never changes this local destination;
 - the project GDS at the repository-relative path obtained by expanding
   `LAYOUT_FILE` in that `lvs_config.json`; and
 - the previously generated canonical project DEF for the requested variant
@@ -449,16 +449,20 @@ automatic uniqueness suffixes.
 
 The integrated GDS top cell is exactly `<chip_name>`.
 
-The final destination KLayout database has `layout.dbu = 0.005` microns, which
-is 200 database units per micron. The integrated DEF must therefore contain
-`UNITS DISTANCE MICRONS 200`. A mismatch is a fatal error; the final GDS DBU is
-not overrideable in this initial profile.
+The integrated DEF and its assembly layout use `layout.dbu = 0.005` microns,
+which is 200 database units per micron, and the DEF contains
+`UNITS DISTANCE MICRONS 200`. The final exported GDS uses `layout.dbu = 0.001`
+microns (1000 database units per micron). A mismatch at either stage is fatal.
 
-Create the destination chip layout and its `<chip_name>` top cell by reading
+Create the assembly chip layout and its `<chip_name>` top cell by reading
 the integrated top-level DEF with the required LEFs into this canonical
 0.005-micron layout. The DEF is authoritative for top-level component
 placements and orientations. Populate the DEF-created padring and project
 component cells by copying their GDS hierarchies into those destination cells.
+After assembly, create a fresh layout with a 0.001-micron DBU and copy the
+complete assembled top hierarchy into it with `copy_tree`. KLayout performs
+the DBU conversion. Verify that the physical bounding box is unchanged, and
+export only this 0.001-micron layout.
 
 Before reading the integrated DEF, generate an abstract component LEF that
 defines `<chip_name>_padring` and every team-prefixed integrated project top
@@ -616,7 +620,8 @@ The machine-readable manifest records at least:
 - the resolved origin and size of every selected block variant;
 - all resolved input and output paths;
 - project team, variant, quadrant, pin count, and measured PR boundary;
-- each source GDS DBU, the destination `0.005`-micron DBU, and the verified
+- each source GDS DBU, the assembly `0.005`-micron DBU, the destination
+  `0.001`-micron DBU, and the verified
   source/destination physical bounding boxes;
 - canonical and transformed PR boundaries;
 - exact DEF and GDS transforms;
@@ -651,8 +656,8 @@ reports:
 - project pin-name collision checks;
 - DEF/GDS/Verilog instance consistency;
 - imported hierarchy and exported cell-name uniqueness;
-- source-GDS DBU preservation, cross-layout DBU conversion, and final
-  `0.005`-micron DBU validation;
+- source-GDS DBU preservation, cross-layout DBU conversion, 0.005-micron DEF
+  assembly validation, and final `0.001`-micron GDS DBU validation;
 - padring generation and project-boundary breaks;
 - GDS text/CSV name and coordinate consistency; and
 - output existence and top-cell/module naming.
@@ -726,7 +731,7 @@ silently replaced.  An existing checkout must be validated for the expected
 repository and branch; a mismatch is an error with corrective instructions.
 
 The integrated top-level configuration shall include
-`$LVS_ROOT/tech/$PDK/lvs_config.io.json`.  That file is responsible for the
+`$LVS_ROOT/tech/$PDK/lvs_config.chipathon_io.json`.  That file is responsible for the
 standard-cell and GF180 I/O device-level netlists, so the generated top-level
 configuration must not add those PDK netlists separately.  A missing file is a
 fatal configuration error.
@@ -737,8 +742,7 @@ The LVS flow consumes:
 
 - the integration YAML and its project list;
 - the existing `repo.list` team-to-`owner/repository` mapping;
-- `data/<team>/info.yaml` and the repository-relative project LVS
-  configuration referenced by it;
+- `data/<team>/info.yaml` and `data/<team>/lvs_config.json`;
 - the integrated GDS;
 - the generated chip-level and padring structural Verilog;
 - each project's downloaded SPICE and/or Verilog netlists; and
@@ -761,7 +765,8 @@ every team/repository entry in `repo.list`, the same invocation shall download:
 - `info.yaml`;
 - the optional export-control document named by `project.export_control` in
   that `info.yaml`;
-- the `lvs_config.json` named by `project.lvs_config`;
+- the `lvs_config.json` named remotely by `project.lvs_config`, saved locally
+  as `data/<TEAM>/lvs_config.json` regardless of its remote path;
 - the GDS named by the resolved `LAYOUT_FILE`;
 - every nonempty path in `LVS_SPICE_FILES`; and
 - every nonempty path in `LVS_VERILOG_FILES`.
@@ -955,13 +960,10 @@ available for other integrations.
 
 ### 19.4 Rewritten project configurations
 
-For each project, generate a derived configuration named
-`<TEAM>_lvs_config.json`.  Never modify the downloaded original.  The derived
-configuration defines a team-specific root variable, for example:
-
-```json
-"A01_ROOT": "<data_root>/A01"
-```
+During download, write the remotely selected configuration to the canonical
+local path `data/<TEAM>/lvs_config.json`. Rewrite every occurrence of the
+variable name `UPRJ_ROOT` to `<TEAM>_ROOT`; preserve all other configuration
+content and record the remote path in the download manifest.
 
 Every source path rooted at `$UPRJ_ROOT` is rewritten to the corresponding
 team-root variable while preserving the repository-relative suffix.  For
@@ -977,26 +979,25 @@ becomes:
 $A01_ROOT/team_src/magic/chip_top_golden.spice
 ```
 
-The generated path must resolve to a downloaded regular file. Project fragments
-reference, but do not redefine, their `<TEAM>_ROOT` variable. String and list
-forms are normalized to lists, empty entries are removed, ordering is
-preserved, and duplicate resolved paths are rejected.
+The rewritten path must resolve to a downloaded regular file. Project
+configurations reference, but do not define, their `<TEAM>_ROOT` variable; the
+integrated top-level configuration defines it.
 
 Project extraction and comparison settings required by that project, including
 `EXTRACT_FLATGLOB`, `EXTRACT_ABSTRACT`, `LVS_FLATTEN`, `LVS_NOFLATTEN`, and
 `LVS_IGNORE`, are preserved.  Project `LAYOUT_FILE`, `TOP_LAYOUT`, and other
 project-run scalar values must not override the integrated top-level values.
-The generated project files act as hierarchical source/configuration fragments;
-the generated chip-level file owns the final integrated layout and top-cell
-settings.
+The downloaded project files act as hierarchical source/configuration
+fragments; the generated chip-level file owns the final integrated layout and
+top-cell settings.
 
 ### 19.5 Integrated top-level configuration
 
-Generate one chip-level `lvs_config.json` that hierarchically includes, in
+Generate `build/integrated/lvs_config.json`, hierarchically including in
 deterministic order:
 
-1. `$LVS_ROOT/tech/$PDK/lvs_config.io.json`; and
-2. one generated project configuration for every integrated project.
+1. `$LVS_ROOT/tech/$PDK/lvs_config.chipathon_io.json`; and
+2. `data/<TEAM>/lvs_config.json` for every integrated project.
 
 It shall set `TOP_LAYOUT` and `TOP_SOURCE` to the integrated chip name,
 `LAYOUT_FILE` to the integrated GDS, and add the generated padring and chip-level
@@ -1005,7 +1006,7 @@ and chip-level wrappers.  The emitted configuration must contain no unresolved
 project-root variables and every referenced local file must exist before LVS
 is started.
 
-The top-level configuration defines one absolute `<TEAM>_ROOT` value for every
+The top-level configuration defines one `<TEAM>_ROOT` value for every
 integrated project. The generated LVS environment script exports the identical
 set of project-code variables, and the direct LVS runner passes those same
 values in its subprocess environment. Thus each derived project configuration
@@ -1036,7 +1037,7 @@ conflicting subordinate-cell names, not only project tops.
 
 Repeated standard-cell definitions are permitted silently.  A definition is a
 standard cell when it belongs to a standard-cell library identified by the
-project configurations or by `lvs_config.io.json`; GF180 standard-cell naming
+project configurations or by `lvs_config.chipathon_io.json`; GF180 standard-cell naming
 alone may be used only when it agrees with those configured libraries.  I/O
 cells and arbitrary participant cells are not implicitly covered by this
 exception.

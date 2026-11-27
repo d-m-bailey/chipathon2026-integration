@@ -54,16 +54,15 @@ def _write_inputs(tmp_path: Path, *, conflict: bool = False):
         project_gds.parent.mkdir()
         project_gds.write_bytes(b"project-gds")
         (data / team / "info.yaml").write_text(
-            "project:\n  lvs_config: config/lvs_config.json\n", encoding="utf-8"
+            "project:\n  lvs_config: remote/config/lvs_config.json\n", encoding="utf-8"
         )
-        config = data / team / "config/lvs_config.json"
-        config.parent.mkdir()
+        config = data / team / "lvs_config.json"
         config.write_text(json.dumps({
             "STD_CELL_LIBRARY": "gf180mcu_fd_sc_mcu7t5v0",
             "TOP_SOURCE": source_top,
             "TOP_LAYOUT": source_top,
-            "LAYOUT_FILE": f"$UPRJ_ROOT/gds/{source_top}.gds",
-            "LVS_VERILOG_FILES": ["$UPRJ_ROOT/verilog/top.v"],
+            "LAYOUT_FILE": f"${team}_ROOT/gds/{source_top}.gds",
+            "LVS_VERILOG_FILES": [f"${team}_ROOT/verilog/top.v"],
             "LVS_SPICE_FILES": [""],
         }), encoding="utf-8")
         projects.append({"team": team, "source_top": source_top,
@@ -73,7 +72,7 @@ def _write_inputs(tmp_path: Path, *, conflict: bool = False):
     (integrated / "demo.v").write_text("module demo; endmodule\n", encoding="utf-8")
     (integrated / "demo_padring.v").write_text("module demo_padring; endmodule\n", encoding="utf-8")
     lvs_root = tmp_path / "extra_be_checks"
-    io = lvs_root / "tech/gf180mcuD/lvs_config.io.json"
+    io = lvs_root / "tech/gf180mcuD/lvs_config.chipathon_io.json"
     io.parent.mkdir(parents=True)
     io.write_text("{}\n", encoding="utf-8")
     return integration, data, integrated, output, lvs_root
@@ -121,15 +120,16 @@ def test_generates_hierarchical_configs_and_renamed_top_wrapper(tmp_path: Path):
     manifest = generate_lvs_configs(
         integration, data, integrated, output, lvs_root, tmp_path / "pdks", "gf180mcuD"
     )
-    top = json.loads((output / "demo_lvs_config.json").read_text(encoding="utf-8"))
-    assert top["INCLUDE_CONFIGS"][0] == "$LVS_ROOT/tech/$PDK/lvs_config.io.json"
-    assert top["LAYOUT_FILE"] == "$INTEGRATION_ROOT/demo.gds"
+    top = json.loads((integrated / "lvs_config.json").read_text(encoding="utf-8"))
+    assert top["INCLUDE_CONFIGS"][0] == "$LVS_ROOT/tech/$PDK/lvs_config.chipathon_io.json"
+    assert top["LAYOUT_FILE"] == f"{integrated.resolve()}/$TOP_LAYOUT.gds"
     assert top["A01_ROOT"] == str((data / "A01").resolve())
     assert top["B02_ROOT"] == str((data / "B02").resolve())
     assert top["LVS_VERILOG_FILES"][-2:] == [
-        "$INTEGRATION_ROOT/demo_padring.v", "$INTEGRATION_ROOT/demo.v"
+        str((integrated / "demo_padring.v").resolve()),
+        f"{integrated.resolve()}/$TOP_SOURCE.v",
     ]
-    fragment = json.loads((output / "configs/A01_lvs_config.json").read_text(encoding="utf-8"))
+    fragment = json.loads((data / "A01/lvs_config.json").read_text(encoding="utf-8"))
     assert fragment["LVS_VERILOG_FILES"] == ["$A01_ROOT/verilog/top.v"]
     assert "A01_ROOT" not in fragment
     wrapper = output / "wrappers/A01.v"
@@ -162,7 +162,7 @@ def test_standard_cell_definition_conflict_is_silent(tmp_path: Path):
 
 def test_lvs_generation_rejects_nonempty_spice_files_to_fix(tmp_path: Path):
     integration, data, integrated, output, lvs_root = _write_inputs(tmp_path)
-    config_path = data / "A01/config/lvs_config.json"
+    config_path = data / "A01/lvs_config.json"
     config = json.loads(config_path.read_text(encoding="utf-8"))
     config["LVS_SPICE_FILES_TO_FIX"] = ["$UPRJ_ROOT/cdl/fix.spice"]
     config_path.write_text(json.dumps(config), encoding="utf-8")
@@ -225,7 +225,9 @@ def test_unified_download_preserves_repository_paths_and_replaces_team_trees(tmp
     assert not (data / "A01/obsolete.txt").exists()
     assert (data / "A01/layout/core.gds").is_file()
     assert (data / "A01/netlist/core.v").is_file()
-    assert (data / "A01/checks/lvs_config.json").is_file()
+    assert (data / "A01/lvs_config.json").is_file()
+    downloaded_config = json.loads((data / "A01/lvs_config.json").read_text())
+    assert downloaded_config["LAYOUT_FILE"] == "$A01_ROOT/layout/core.gds"
     assert (data / "export_control/A01_export.pdf").read_bytes() == (
         b"downloaded:owner/a01:docs/export.pdf\n"
     )
