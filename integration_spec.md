@@ -1076,8 +1076,11 @@ The environment file shall export at least:
 
 - `LVS_ROOT`, resolved to the validated `extra_be_checks` checkout;
 - `PDK_ROOT` and `PDK`;
-- `WORK_ROOT`, `LOG_ROOT`, and `SIGNOFF_ROOT` below the configured LVS output
-  root;
+- `WORK_ROOT=$HOME/work/<TOP_SOURCE>`,
+  `LOG_ROOT=$HOME/logs/<TOP_SOURCE>`, and
+  `SIGNOFF_ROOT=$HOME/signoff/<TOP_SOURCE>`, where `<TOP_SOURCE>` is replaced
+  by the actual integrated source-top name and never includes the layout-only
+  `_lvs` suffix;
 - `INTEGRATION_ROOT`, containing the integrated GDS and generated top-level and
   padring Verilog;
 - `LVS_BUILD_ROOT`, containing generated LVS configurations and wrappers; and

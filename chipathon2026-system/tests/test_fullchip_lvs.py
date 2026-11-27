@@ -149,7 +149,11 @@ def test_generates_hierarchical_configs_and_renamed_top_wrapper(tmp_path: Path):
     environment = manifest["environment"]
     assert environment["A01_ROOT"] == str((data / "A01").resolve())
     assert environment["INTEGRATION_ROOT"] == str(integrated.resolve())
-    assert "export A01_ROOT=" in (output / "demo_lvs.env").read_text(encoding="utf-8")
+    env_text = (output / "demo_lvs.env").read_text(encoding="utf-8")
+    assert "export A01_ROOT=" in env_text
+    assert 'export WORK_ROOT="$HOME/work/demo"' in env_text
+    assert 'export LOG_ROOT="$HOME/logs/demo"' in env_text
+    assert 'export SIGNOFF_ROOT="$HOME/signoff/demo"' in env_text
 
 
 def test_cross_project_nonstandard_definition_conflict_is_fatal(tmp_path: Path):

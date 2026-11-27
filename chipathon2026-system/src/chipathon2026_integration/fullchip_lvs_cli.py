@@ -144,8 +144,8 @@ def main(argv: list[str] | None = None) -> int:
                         f"expected {expected_hash}, found {actual_hash}"
                     )
             status = run_lvs(
-                config, args.lvs_root, args.output_root / "work",
-                args.output_root / "logs", args.output_root / "signoff",
+                config, args.lvs_root, Path(environment["WORK_ROOT"]),
+                Path(environment["LOG_ROOT"]), Path(environment["SIGNOFF_ROOT"]),
                 args.pdk_root, args.pdk, environment=environment,
             )
             summary = {"schema_version": 1, "chip_name": chip.name,

@@ -1068,6 +1068,12 @@ each included `<TEAM>_ROOT`, includes
 `$LVS_ROOT/tech/$PDK/lvs_config.chipathon_io.json` followed by each derived
 project configuration in the integration LVS directory, and sets `TOP_SOURCE`, `TOP_LAYOUT`, `LAYOUT_FILE`, and
 the integrated structural-Verilog inputs for the selected chip.
+The generated LVS environment uses runtime directories named with the actual
+`TOP_SOURCE` value: `WORK_ROOT=$HOME/work/<TOP_SOURCE>`,
+`LOG_ROOT=$HOME/logs/<TOP_SOURCE>`, and
+`SIGNOFF_ROOT=$HOME/signoff/<TOP_SOURCE>`. Replace the placeholder with the
+source top name; never emit it literally and never append the layout-only
+`_lvs` suffix. The direct runner uses the same expanded paths.
 
 When saving downloaded metadata such as info.yaml, stale files should not silently be reused.
 
