@@ -132,7 +132,10 @@ with its canonical pad name. `BREAK ;` controls the additional physical
 Unpowered regions use separate explicit rail nets such as `FLOAT_VDD_1` and
 `FLOAT_DVDD_1`; they are not shorted unless their break-delimited group has a
 DVDD pad. Regions without a DVSS pad similarly use separate `FLOAT_VSS_1` and
-`FLOAT_DVSS_1` nets. Every
+`FLOAT_DVSS_1` names. Since layout shorts all I/O-cell VSS terminals, Verilog
+aliases every canonical and floating VSS island to the first mapped DVSS pad;
+DVSS pad labels remain separate in DEF/GDS and floating DVSS nets are not
+included in those VSS aliases. Every
 break-delimited project group contains exactly one participant power pad and
 one participant ground pad. Generation adds a break before the first project
 I/O and after the last. A second power or second ground causes a break before

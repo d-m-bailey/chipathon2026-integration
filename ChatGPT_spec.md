@@ -1309,11 +1309,17 @@ net. Any I/O or filler region that has no DVDD source uses an explicitly
 declared pair of distinct floating nets named `FLOAT_VDD_<n>` and
 `FLOAT_DVDD_<n>`. A region containing a DVDD pad connects both rails to that
 canonical pad net; without a DVDD pad the VDD and DVDD rails must not be
-shorted in structural Verilog. Likewise, a break-delimited region containing
-a DVSS pad connects VSS and DVSS to that canonical pad net. A region without a
-DVSS pad uses distinct `FLOAT_VSS_<n>` and `FLOAT_DVSS_<n>` nets. Floating
-regions must not reuse a physical pad name or silently connect to another
-power or ground segment.
+shorted in structural Verilog. A break-delimited region containing a DVSS pad
+uses its canonical pad name for that local VSS island and DVSS connection. A
+region without a DVSS pad uses distinct `FLOAT_VSS_<n>` and
+`FLOAT_DVSS_<n>` names. Because the physical VSS rail is chip-wide and remains
+shorted through the layout, structural Verilog selects the first mapped DVSS
+pad in project mapping order as the primary VSS net and emits continuous
+assignments from every subsequent canonical VSS island and every
+`FLOAT_VSS_<n>` island to that primary net. The DVSS pad locations retain
+their separate canonical text names in DEF/GDS. `FLOAT_DVSS_<n>` is not joined
+by these VSS alias assignments. Floating positive-supply regions must not
+reuse a physical pad name or silently connect to another power segment.
 
 The pad CSV format is:
 

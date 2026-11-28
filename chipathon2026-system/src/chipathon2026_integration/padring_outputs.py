@@ -248,6 +248,29 @@ def write_canonical_verilog(
     for net in floating_supply_nets:
         lines.append(f"  wire {net};")
     lines.append("")
+    mapped_ground_slots = [
+        pad.get("slot")
+        for pad in mapping.get("pads", [])
+        if isinstance(pad, dict)
+        and not pad.get("generated")
+        and pad.get("cell") == GROUND_CELL
+        and isinstance(pad.get("slot"), str)
+    ]
+    fallback_ground_slots = [
+        slot for slot in ALL_PHYSICAL_SLOTS
+        if slot in design.components and design.components[slot].macro == GROUND_CELL
+    ]
+    ordered_ground_slots = list(dict.fromkeys(mapped_ground_slots + fallback_ground_slots))
+    if not ordered_ground_slots:
+        raise ConfigError("padring contains no canonical DVSS pad")
+    primary_vss = vss_net[ordered_ground_slots[0]]
+    vss_islands = list(dict.fromkeys(
+        [vss_net[slot] for slot in ordered_ground_slots]
+        + [vss_net[slot] for slot in ALL_PHYSICAL_SLOTS]
+    ))
+    for island in vss_islands:
+        if island != primary_vss:
+            lines.append(f"  assign {island} = {primary_vss};")
     lines.append("")
     macros = parse_lef_files(lef_paths)
     for slot, comp in design.components.items():
