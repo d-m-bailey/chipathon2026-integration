@@ -1284,9 +1284,8 @@ Their Metal5 and Metal2 shapes belong to the same canonical DEF pin/net.
 The structural Verilog must instantiate every component emitted in the
 padring DEF, not only the 88 canonical I/O cells. GF180 filler and corner cells
 contain devices and therefore cannot be omitted from LVS. Each `fill5` and
-corner instance connects its available `VSS`/`DVSS` terminals to the common
-canonical ground network and its `VDD`/`DVDD` terminals to the local canonical
-power segment. Each `brk5` instance connects its available `VSS` terminal but
+corner instance connects its available supply terminals to the corresponding
+local break-delimited rail. Each `brk5` instance connects its available `VSS` terminal but
 does not reconnect the broken VDD/DVDD rails. Generated DEF and Verilog
 component counts must match.
 
@@ -1307,8 +1306,14 @@ it also resets the generator's power and ground counters, but is not the
 mechanism that separates DVDD-pad power domains. A powered
 segment uses the bare canonical name of its DVDD pad as its supply port and
 net. Any I/O or filler region that has no DVDD source uses an explicitly
-declared, unique floating net named `FLOAT_VDD_<n>`. Floating regions must not
-reuse a physical pad name or silently connect to another power segment.
+declared pair of distinct floating nets named `FLOAT_VDD_<n>` and
+`FLOAT_DVDD_<n>`. A region containing a DVDD pad connects both rails to that
+canonical pad net; without a DVDD pad the VDD and DVDD rails must not be
+shorted in structural Verilog. Likewise, a break-delimited region containing
+a DVSS pad connects VSS and DVSS to that canonical pad net. A region without a
+DVSS pad uses distinct `FLOAT_VSS_<n>` and `FLOAT_DVSS_<n>` nets. Floating
+regions must not reuse a physical pad name or silently connect to another
+power or ground segment.
 
 The pad CSV format is:
 

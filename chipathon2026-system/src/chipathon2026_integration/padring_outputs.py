@@ -154,8 +154,13 @@ def write_canonical_verilog(
             graph[left].add(right)
             graph[right].add(left)
 
-    segment_net: dict[str, str] = {}
+    vdd_net: dict[str, str] = {}
+    dvdd_net: dict[str, str] = {}
+    vss_net: dict[str, str] = {}
+    dvss_net: dict[str, str] = {}
     floating_supply_nets: list[str] = []
+    floating_power_index = 0
+    floating_ground_index = 0
     remaining = set(graph)
     while remaining:
         seed = min(remaining)
@@ -185,28 +190,50 @@ def write_canonical_verilog(
                             queue.append(neighbor)
                 distances[power_slot] = distance
             for slot in component:
-                segment_net[slot] = min(
+                vdd_net[slot] = min(
                     power_slots,
                     key=lambda power_slot: (distances[power_slot][slot], power_slot),
                 )
+                dvdd_net[slot] = vdd_net[slot]
         else:
-            net = f"FLOAT_VDD_{len(floating_supply_nets) + 1}"
-            floating_supply_nets.append(net)
-            segment_net.update({slot: net for slot in component})
+            floating_power_index += 1
+            vdd = f"FLOAT_VDD_{floating_power_index}"
+            dvdd = f"FLOAT_DVDD_{floating_power_index}"
+            floating_supply_nets.extend((vdd, dvdd))
+            vdd_net.update({slot: vdd for slot in component})
+            dvdd_net.update({slot: dvdd for slot in component})
 
-    ground_slots = sorted(
-        slot for slot in ALL_PHYSICAL_SLOTS
-        if slot in design.components and design.components[slot].macro == GROUND_CELL
-    )
-    if not ground_slots:
-        raise ConfigError("padring contains no canonical DVSS pad")
-    # The VSS/DVSS rail is continuous through brk5.  Use an actual mapped
-    # participant ground pad as the common rail name; no physical slot has a
-    # template-defined ground role.
-    ground_net = ground_slots[0]
-
-    def ground_net_for_slot(_slot: str) -> str:
-        return ground_net
+        ground_slots = sorted(
+            slot for slot in component
+            if slot in design.components and design.components[slot].macro == GROUND_CELL
+        )
+        if ground_slots:
+            ground_distances: dict[str, dict[str, int]] = {}
+            for ground_slot in ground_slots:
+                distance = {ground_slot: 0}
+                queue = [ground_slot]
+                while queue:
+                    current = queue.pop(0)
+                    for neighbor in graph[current]:
+                        if neighbor in component and neighbor not in distance:
+                            distance[neighbor] = distance[current] + 1
+                            queue.append(neighbor)
+                ground_distances[ground_slot] = distance
+            for slot in component:
+                vss_net[slot] = min(
+                    ground_slots,
+                    key=lambda ground_slot: (
+                        ground_distances[ground_slot][slot], ground_slot
+                    ),
+                )
+                dvss_net[slot] = vss_net[slot]
+        else:
+            floating_ground_index += 1
+            vss = f"FLOAT_VSS_{floating_ground_index}"
+            dvss = f"FLOAT_DVSS_{floating_ground_index}"
+            floating_supply_nets.extend((vss, dvss))
+            vss_net.update({slot: vss for slot in component})
+            dvss_net.update({slot: dvss for slot in component})
 
     physical_ports = list(ALL_PHYSICAL_SLOTS)
     port_names = physical_ports + [pin["name"] for pin in pins]
@@ -221,8 +248,6 @@ def write_canonical_verilog(
     for net in floating_supply_nets:
         lines.append(f"  wire {net};")
     lines.append("")
-    for ground_slot in ground_slots[1:]:
-        lines.append(f"  assign {ground_slot} = {ground_net};")
     lines.append("")
     macros = parse_lef_files(lef_paths)
     for slot, comp in design.components.items():
@@ -243,10 +268,11 @@ def write_canonical_verilog(
             connection_map["DVSS"] = slot
         for terminal in ("VSS", "DVSS"):
             if terminal in ports and terminal not in connection_map:
-                connection_map[terminal] = ground_net_for_slot(slot)
-        for terminal in ("VDD", "DVDD"):
-            if terminal in ports and terminal not in connection_map:
-                connection_map[terminal] = segment_net[slot]
+                connection_map[terminal] = vss_net[slot] if terminal == "VSS" else dvss_net[slot]
+        if "VDD" in ports and "VDD" not in connection_map:
+            connection_map["VDD"] = vdd_net[slot]
+        if "DVDD" in ports and "DVDD" not in connection_map:
+            connection_map["DVDD"] = dvdd_net[slot]
         connections = ", ".join(f".{terminal}({net})" for terminal, net in connection_map.items())
         lines.append(f"  {comp.macro} {slot} ({connections});")
 
@@ -269,15 +295,14 @@ def write_canonical_verilog(
             ),
         )
         connection_map = {}
-        local_ground = ground_net_for_slot(nearest_slot)
         if "VSS" in macro.pins:
-            connection_map["VSS"] = local_ground
+            connection_map["VSS"] = vss_net[nearest_slot]
         if "DVSS" in macro.pins:
-            connection_map["DVSS"] = local_ground
+            connection_map["DVSS"] = dvss_net[nearest_slot]
         if "VDD" in macro.pins:
-            connection_map["VDD"] = segment_net[nearest_slot]
+            connection_map["VDD"] = vdd_net[nearest_slot]
         if "DVDD" in macro.pins:
-            connection_map["DVDD"] = segment_net[nearest_slot]
+            connection_map["DVDD"] = dvdd_net[nearest_slot]
         connections = ", ".join(f".{terminal}({net})" for terminal, net in connection_map.items())
         lines.append(f"  {comp.macro} {instance} ({connections});")
     lines.extend(["endmodule", ""])

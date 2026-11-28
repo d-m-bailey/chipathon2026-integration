@@ -129,7 +129,10 @@ DVSS pad. Each DVDD pad
 inherently breaks the `VDD`/`DVDD` rails and names its resulting power segment
 with its canonical pad name. `BREAK ;` controls the additional physical
 `brk5` isolation rather than creating the DVDD-pad electrical discontinuity.
-Unpowered regions use unique explicit nets such as `FLOAT_VDD_1`. Every
+Unpowered regions use separate explicit rail nets such as `FLOAT_VDD_1` and
+`FLOAT_DVDD_1`; they are not shorted unless their break-delimited group has a
+DVDD pad. Regions without a DVSS pad similarly use separate `FLOAT_VSS_1` and
+`FLOAT_DVSS_1` nets. Every
 break-delimited project group contains exactly one participant power pad and
 one participant ground pad. Generation adds a break before the first project
 I/O and after the last. A second power or second ground causes a break before
