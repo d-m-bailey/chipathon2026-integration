@@ -161,14 +161,25 @@ def add_canonical_pins_to_def(
         macro = macros.get(comp.macro)
         if macro is None or "DVSS" not in macro.pins:
             raise ConfigError(f"cannot locate DVSS geometry for floating region at {slot}")
-        metal2 = [rect for rect in macro.pins["DVSS"].rects if rect.layer == "Metal2"]
-        if not metal2:
-            raise ConfigError(f"LEF macro {comp.macro} pin DVSS has no Metal2 geometry")
+        dvss_rects = macro.pins["DVSS"].rects
+        terminal_rects = [rect for rect in dvss_rects if rect.layer == "Metal2"]
+        if not terminal_rects:
+            # Analog and some other I/O variants expose the substrate-connected
+            # DVSS terminal only on Metal5. One rectangle is sufficient for
+            # the extraction label and avoids merging unrelated access shapes.
+            terminal_rects = [rect for rect in dvss_rects if rect.layer == "Metal5"][:1]
+        if not terminal_rects:
+            raise ConfigError(
+                f"LEF macro {comp.macro} pin DVSS has no Metal2 or Metal5 geometry"
+            )
         floating_dvss_pins.append({
             "name": name,
             "direction": "INOUT",
             "use": "GROUND",
-            "rects": [_absolute_rect(rect, macro, comp, design.units) for rect in metal2],
+            "rects": [
+                _absolute_rect(rect, macro, comp, design.units)
+                for rect in terminal_rects
+            ],
         })
     pins = physical_pins + floating_dvss_pins + pins
     text = def_path.read_text(encoding="utf-8")

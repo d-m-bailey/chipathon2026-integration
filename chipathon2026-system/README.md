@@ -147,8 +147,10 @@ location for every canonical slot. DVDD and DVSS canonical pins also contain
 their transformed user-area-facing Metal2 LEF geometry and are marked `USE
 POWER` or `USE GROUND`.
 
-Each `FLOAT_DVSS_<n>` is exposed as an `inout` padring port and a Metal2 DEF
-pin with matching layout text. The integrated top-level Verilog connects that
+Each `FLOAT_DVSS_<n>` is exposed as an `inout` padring port and a DEF pin with
+matching layout text. Its geometry uses Metal2 when the representative I/O
+cell provides it, otherwise one Metal5 DVSS rectangle. The integrated
+top-level Verilog connects that
 port to its own otherwise-unconnected floating wire. Text-purpose layout
 layers contain labels only; terminal rectangles stay on their metal layers.
 

@@ -1323,7 +1323,9 @@ reuse a physical pad name or silently connect to another power segment.
 
 Each `FLOAT_DVSS_<n>` is also an `inout` port of the padring Verilog module and
 a padring DEF pin. Its DEF pin uses actual transformed DVSS-terminal rectangle
-geometry on Metal2 from one I/O cell in that floating region. Padring layout
+geometry from one I/O cell in that floating region. Prefer all available
+Metal2 DVSS rectangles. If that cell has no Metal2 DVSS geometry, as with
+`gf180mcu_fd_io__asig_5p0`, use one of its Metal5 DVSS rectangles. Padring layout
 conversion emits matching `FLOAT_DVSS_<n>` text on the corresponding text
 layer so substrate-plane extraction exposes the terminal. The integrated
 top-level structural Verilog declares one floating wire per such port and
