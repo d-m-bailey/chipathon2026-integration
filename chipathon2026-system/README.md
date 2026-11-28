@@ -191,6 +191,10 @@ LVS runner use that chip-specific path. No shared
 `$(OUTPUT_ROOT)/lvs_config.json` is generated.
 Its `LVS_NOFLATTEN` list contains every project's final integrated top-cell
 name, including generated team-prefixed wrapper tops.
+Derived per-project configurations preserve all nonempty project settings,
+including unknown extension settings. They omit only the project-local
+`TOP_SOURCE`, `TOP_LAYOUT`, and `LAYOUT_FILE` selectors because the integrated
+top-level configuration supplies those values.
 After downloading participant data and building the integrated chip, run
 device-level LVS with:
 

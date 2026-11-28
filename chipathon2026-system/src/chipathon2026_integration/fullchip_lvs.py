@@ -34,6 +34,7 @@ LIST_KEYS = (
     "EXTRACT_FLATGLOB", "EXTRACT_ABSTRACT", "EXTRACT_CREATE_SUBCUT",
     "LVS_FLATTEN", "LVS_NOFLATTEN", "LVS_IGNORE", *SOURCE_KEYS,
 )
+PROJECT_RUN_KEYS = {"TOP_SOURCE", "TOP_LAYOUT", "LAYOUT_FILE"}
 VARIABLE_RE = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
 
 
@@ -57,6 +58,30 @@ def _reject_deprecated_sources(config: dict[str, Any]) -> None:
         raise ConfigError(
             f"{DEPRECATED_SOURCE_KEY} is deprecated and must be empty"
         )
+
+
+def _nonempty_setting(value: Any) -> bool:
+    """Return whether a project setting carries meaningful configuration."""
+    if value is None:
+        return False
+    if isinstance(value, str):
+        return bool(value.strip())
+    if isinstance(value, (list, dict)):
+        return bool(value)
+    return True
+
+
+def _rewrite_project_root(value: Any, team_upper: str) -> Any:
+    """Rewrite project-root variables without interpreting non-source settings."""
+    if isinstance(value, str):
+        return value.replace("${UPRJ_ROOT}", f"${{{team_upper}_ROOT}}").replace(
+            "$UPRJ_ROOT", f"${team_upper}_ROOT"
+        )
+    if isinstance(value, list):
+        return [_rewrite_project_root(item, team_upper) for item in value]
+    if isinstance(value, dict):
+        return {key: _rewrite_project_root(item, team_upper) for key, item in value.items()}
+    return value
 
 
 def load_repo_list(path: Path) -> dict[str, Repository]:
@@ -617,7 +642,14 @@ def generate_lvs_configs(
         library = original.get("STD_CELL_LIBRARY")
         if isinstance(library, str) and library:
             standard_libraries.add(library)
-        fragment: dict[str, Any] = {}
+        # Preserve all participant settings except values that belong only to
+        # a standalone project run. The integrated top-level configuration
+        # owns its source/layout selection. Empty settings may be omitted.
+        fragment: dict[str, Any] = {
+            key: _rewrite_project_root(value, team_upper)
+            for key, value in original.items()
+            if key not in PROJECT_RUN_KEYS and _nonempty_setting(value)
+        }
         local_sources: list[Path] = []
         for key in LIST_KEYS:
             values = _as_list(original.get(key), key)
@@ -635,6 +667,8 @@ def generate_lvs_configs(
                     local_sources.append(team_root / new_value.split("/", 1)[1])
             if rewritten:
                 fragment[key] = rewritten
+            else:
+                fragment.pop(key, None)
         project_config = configs_dir / f"{team}_lvs_config.json"
         json_dump(project_config, fragment)
         project_configs.append(project_config.resolve())

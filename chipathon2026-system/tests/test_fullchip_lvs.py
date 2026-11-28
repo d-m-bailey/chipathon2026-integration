@@ -66,6 +66,9 @@ def _write_inputs(tmp_path: Path, *, conflict: bool = False):
             "LVS_VERILOG_FILES": ["$UPRJ_ROOT/verilog/top.v"],
             "LVS_SPICE_FILES": [""],
             "LVS_NOFLATTEN": ["gf180mcu_fd_ip_sram__sram256x8m8wm1"],
+            "NETGEN_SETUP": "$UPRJ_ROOT/lvs/setup.tcl",
+            "CUSTOM_BOOLEAN": False,
+            "EMPTY_SETTING": "",
         }), encoding="utf-8")
         projects.append({"team": team, "source_top": source_top,
                          "integrated_top": source_top if source_top.startswith(team) else f"{team}_{source_top}"})
@@ -146,6 +149,13 @@ def test_generates_hierarchical_configs_and_renamed_top_wrapper(tmp_path: Path):
     assert fragment["LVS_NOFLATTEN"] == [
         "gf180mcu_fd_ip_sram__sram256x8m8wm1"
     ]
+    assert fragment["STD_CELL_LIBRARY"] == "gf180mcu_fd_sc_mcu7t5v0"
+    assert fragment["NETGEN_SETUP"] == "$A01_ROOT/lvs/setup.tcl"
+    assert fragment["CUSTOM_BOOLEAN"] is False
+    assert "EMPTY_SETTING" not in fragment
+    assert "TOP_SOURCE" not in fragment
+    assert "TOP_LAYOUT" not in fragment
+    assert "LAYOUT_FILE" not in fragment
     assert "A01_ROOT" not in fragment
     wrapper = output / "wrappers/A01.v"
     assert "module A01_core (a);" in wrapper.read_text(encoding="utf-8")

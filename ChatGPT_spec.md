@@ -1062,6 +1062,12 @@ Treat extraction settings such as `LVS_NOFLATTEN`, `LVS_FLATTEN`,
 `EXTRACT_FLATGLOB`, `EXTRACT_ABSTRACT`, and `LVS_IGNORE` as cell names or
 patterns, not source-file paths. Apply file existence and root rewriting only
 to `LVS_SPICE_FILES` and `LVS_VERILOG_FILES`.
+Derived project LVS configurations preserve all nonempty original settings,
+including settings not recognized by the integration program. Omit only empty
+settings and the standalone-run selectors `TOP_SOURCE`, `TOP_LAYOUT`, and
+`LAYOUT_FILE`, which are owned by the integrated top-level configuration.
+Rewrite `UPRJ_ROOT` references in preserved values to `<TEAM>_ROOT`, while
+performing file-existence validation only for LVS source lists.
 
 Full-chip integration generates the authoritative
 `build/integrated/lvs/<chip_name>_lvs_config.json`. It defines
