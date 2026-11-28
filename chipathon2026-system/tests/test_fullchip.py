@@ -370,13 +370,22 @@ def test_top_verilog_separates_input_pad_and_core_net(tmp_path: Path):
     )
     chip = ChipRequest("demo", _base_chip(tmp_path), 10, (request,))
     output = tmp_path / "demo.v"
-    write_top_verilog(output, chip, [placement])
+    ring_verilog = tmp_path / "demo_padring.v"
+    ring_verilog.write_text(
+        "module demo_padring;\n  inout FLOAT_DVSS_1;\n  inout FLOAT_DVSS_2;\nendmodule\n",
+        encoding="utf-8",
+    )
+    write_top_verilog(output, chip, [placement], ring_verilog)
     text = output.read_text(encoding="utf-8")
     assert ".W12(A01_RST)" in text
     assert ".W12_Y(A01_RST__CORE)" in text
     assert ".RST(A01_RST__CORE)" in text
     assert ".W13(A01_VDD)" in text
     assert "W13_DVDD" not in text
+    assert "wire FLOAT_DVSS_1;" in text
+    assert "wire FLOAT_DVSS_2;" in text
+    assert ".FLOAT_DVSS_1(FLOAT_DVSS_1)" in text
+    assert ".FLOAT_DVSS_2(FLOAT_DVSS_2)" in text
 
 
 def test_integrated_component_lef_defines_padring_and_project_macros(tmp_path: Path):

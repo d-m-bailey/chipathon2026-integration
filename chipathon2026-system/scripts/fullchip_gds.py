@@ -235,16 +235,27 @@ def build_gds(manifest, output):
         pya.LayerInfo(int(manifest["pin_text_layer"]), int(manifest["pin_text_datatype"]))
     )
     # Some KLayout versions still materialize DEF PIN labels despite the
-    # reader option.  Remove only top-level text on the selected label layer;
-    # keep all polygons and all labels inside imported hierarchies.
+    # reader option. Replace all top-level shapes on the selected text layer;
+    # terminal geometry belongs on the corresponding routing-metal layer, not
+    # as marker polygons on the text-purpose layer.
     for shape in list(top.shapes(label_layer).each()):
-        if shape.is_text():
-            shape.delete()
+        shape.delete()
     with open(manifest["pin_csv"], newline="", encoding="utf-8") as stream:
         for row in csv.DictReader(stream):
             top.shapes(label_layer).insert(
                 pya.DText(row["project_pin_name"], float(row["x"]), float(row["y"]))
             )
+
+    # Text-purpose layers must contain text only. Remove DEF/import-generated
+    # boxes or polygons while retaining labels and all routing-metal shapes.
+    for layer_index in target.layer_indices():
+        info = target.get_info(layer_index)
+        if info.datatype != 10:
+            continue
+        for cell in target.each_cell():
+            for shape in list(cell.shapes(layer_index).each()):
+                if not shape.is_text():
+                    shape.delete()
 
     # Assemble at the DEF grid, then copy the complete hierarchy into a fresh
     # tapeout layout. copy_tree performs the 0.005 -> 0.001 micron conversion

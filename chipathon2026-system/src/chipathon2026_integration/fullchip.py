@@ -864,7 +864,12 @@ def write_integrated_component_lef(
     path.write_text("\n".join(lines), encoding="utf-8")
 
 
-def write_top_verilog(path: Path, chip: ChipRequest, placements: Iterable[Placement]) -> None:
+def write_top_verilog(
+    path: Path,
+    chip: ChipRequest,
+    placements: Iterable[Placement],
+    padring_verilog: Path | None = None,
+) -> None:
     placements = tuple(placements)
     physical_ports = []
     project_connections: dict[str, dict[str, str]] = {}
@@ -885,6 +890,13 @@ def write_top_verilog(path: Path, chip: ChipRequest, placements: Iterable[Placem
             project_connections[team][project_pin] = net
             if terminal not in {"DVDD", "DVSS"}:
                 padring_connections[f"{slot}_{terminal}"] = net
+    if padring_verilog is not None:
+        ring_text = padring_verilog.read_text(encoding="utf-8")
+        floating_dvss_ports = sorted(set(re.findall(
+            r"^\s*inout\s+(FLOAT_DVSS_\d+)\s*;", ring_text, re.MULTILINE
+        )))
+        for port in floating_dvss_ports:
+            padring_connections[port] = port
     all_nets = sorted(set(padring_connections.values()) | {n for c in project_connections.values() for n in c.values()})
     lines = [f"module {chip.name} (", *[
         f"    {name}{',' if i + 1 < len(physical_ports) else ''}" for i, name in enumerate(physical_ports)

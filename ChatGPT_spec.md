@@ -1321,6 +1321,19 @@ their separate canonical text names in DEF/GDS. `FLOAT_DVSS_<n>` is not joined
 by these VSS alias assignments. Floating positive-supply regions must not
 reuse a physical pad name or silently connect to another power segment.
 
+Each `FLOAT_DVSS_<n>` is also an `inout` port of the padring Verilog module and
+a padring DEF pin. Its DEF pin uses actual transformed DVSS-terminal rectangle
+geometry on Metal2 from one I/O cell in that floating region. Padring layout
+conversion emits matching `FLOAT_DVSS_<n>` text on the corresponding text
+layer so substrate-plane extraction exposes the terminal. The integrated
+top-level structural Verilog declares one floating wire per such port and
+connects it directly to the padring instance; it does not connect that wire to
+another top-level net.
+
+Layout text layers contain text objects only. Do not create square, box, or
+polygon marker geometry on a text-purpose layer. Pin rectangles remain on the
+corresponding routing-metal layer.
+
 The pad CSV format is:
 
 canonical_pin_name,project_pin_name,type,x,y

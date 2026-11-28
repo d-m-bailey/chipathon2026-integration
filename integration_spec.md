@@ -482,6 +482,13 @@ sets `TOP_LAYOUT` to `<chip_name>_lvs` and `TOP_SOURCE` to `<chip_name>`, so
 Magic does not traverse or extract the dummy-fill hierarchy. `LAYOUT_FILE`
 continues to name `<chip_name>.gds` and must not be derived from `TOP_LAYOUT`.
 
+Every floating padring DVSS island is exposed as a `FLOAT_DVSS_<n>` padring
+port and as a Metal2 DEF pin carrying matching layout text. The chip-level
+structural Verilog declares a separate floating wire for every such port and
+connects it to the padring instance. Text-purpose GDS layers contain text
+objects only; generated square, box, and polygon markers are removed while
+the terminal rectangles remain on their routing-metal layers.
+
 Before reading the integrated DEF, generate an abstract component LEF that
 defines `<chip_name>_padring` and every team-prefixed integrated project top
 cell as `CLASS BLOCK` macros with their authoritative block dimensions and

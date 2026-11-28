@@ -18,6 +18,61 @@ from .padring_cfg import safe_identifier
 from .virtual_def import _absolute_rect, load_mapping
 
 
+def _supply_topology(cfg_path: Path) -> tuple[dict[str, set[str]], list[set[str]]]:
+    break_edges: set[frozenset[str]] = set()
+    side_slots: dict[str, list[str]] = {side: [] for side in "NESW"}
+    previous: str | None = None
+    pending_break = False
+    for raw in cfg_path.read_text(encoding="utf-8").splitlines():
+        words = raw.split("#", 1)[0].split()
+        if words[:1] == ["PAD"] and len(words) >= 4 and re.fullmatch(r"[NESW]\d{2}", words[1]):
+            slot, side = words[1], words[2]
+            side_slots[side].append(slot)
+            if pending_break and previous is not None:
+                break_edges.add(frozenset((previous, slot)))
+            previous, pending_break = slot, False
+        elif words[:1] == ["BREAK"]:
+            pending_break = True
+
+    graph: dict[str, set[str]] = {slot: set() for slot in ALL_PHYSICAL_SLOTS}
+    physical_edges = []
+    for slots in side_slots.values():
+        physical_edges.extend(zip(slots, slots[1:]))
+    physical_edges.extend((("N01", "W22"), ("N22", "E22"), ("E01", "S22"), ("S01", "W01")))
+    for left, right in physical_edges:
+        if frozenset((left, right)) not in break_edges:
+            graph[left].add(right)
+            graph[right].add(left)
+
+    components: list[set[str]] = []
+    remaining = set(graph)
+    while remaining:
+        seed = min(remaining)
+        component: set[str] = set()
+        stack = [seed]
+        while stack:
+            slot = stack.pop()
+            if slot in component:
+                continue
+            component.add(slot)
+            stack.extend(graph[slot] - component)
+        remaining -= component
+        components.append(component)
+    return graph, components
+
+
+def _floating_dvss_regions(design: Any, components: list[set[str]]) -> list[tuple[str, str]]:
+    regions: list[tuple[str, str]] = []
+    for component in components:
+        if any(
+            slot in design.components and design.components[slot].macro == GROUND_CELL
+            for slot in component
+        ):
+            continue
+        regions.append((f"FLOAT_DVSS_{len(regions) + 1}", min(component)))
+    return regions
+
+
 def _canonical_pins(mapping: dict[str, Any], def_path: Path, lef_paths: list[Path]):
     design = load_def(def_path)
     macros = parse_lef_files(lef_paths)
@@ -56,7 +111,9 @@ def _canonical_pins(mapping: dict[str, Any], def_path: Path, lef_paths: list[Pat
     return design, pins
 
 
-def add_canonical_pins_to_def(def_path: Path, mapping_path: Path, lef_paths: list[Path]) -> None:
+def add_canonical_pins_to_def(
+    def_path: Path, mapping_path: Path, lef_paths: list[Path], cfg_path: Path,
+) -> None:
     mapping = load_mapping(mapping_path)
     design, pins = _canonical_pins(mapping, def_path, lef_paths)
     macros = parse_lef_files(lef_paths)
@@ -97,7 +154,23 @@ def add_canonical_pins_to_def(def_path: Path, mapping_path: Path, lef_paths: lis
             "use": use,
             "rects": rects,
         })
-    pins = physical_pins + pins
+    _graph, components = _supply_topology(cfg_path)
+    floating_dvss_pins = []
+    for name, slot in _floating_dvss_regions(design, components):
+        comp = design.components[slot]
+        macro = macros.get(comp.macro)
+        if macro is None or "DVSS" not in macro.pins:
+            raise ConfigError(f"cannot locate DVSS geometry for floating region at {slot}")
+        metal2 = [rect for rect in macro.pins["DVSS"].rects if rect.layer == "Metal2"]
+        if not metal2:
+            raise ConfigError(f"LEF macro {comp.macro} pin DVSS has no Metal2 geometry")
+        floating_dvss_pins.append({
+            "name": name,
+            "direction": "INOUT",
+            "use": "GROUND",
+            "rects": [_absolute_rect(rect, macro, comp, design.units) for rect in metal2],
+        })
+    pins = physical_pins + floating_dvss_pins + pins
     text = def_path.read_text(encoding="utf-8")
     if "END PINS" in text:
         raise ConfigError(f"padring DEF already contains a PINS section: {def_path}")
@@ -129,30 +202,7 @@ def write_canonical_verilog(
     by_slot: dict[str, list[dict[str, Any]]] = {}
     for pin in pins:
         by_slot.setdefault(pin["slot"], []).append(pin)
-    break_edges: set[frozenset[str]] = set()
-    side_slots: dict[str, list[str]] = {side: [] for side in "NESW"}
-    previous: str | None = None
-    pending_break = False
-    for raw in cfg_path.read_text(encoding="utf-8").splitlines():
-        words = raw.split("#", 1)[0].split()
-        if words[:1] == ["PAD"] and len(words) >= 4 and re.fullmatch(r"[NESW]\d{2}", words[1]):
-            slot, side = words[1], words[2]
-            side_slots[side].append(slot)
-            if pending_break and previous is not None:
-                break_edges.add(frozenset((previous, slot)))
-            previous, pending_break = slot, False
-        elif words[:1] == ["BREAK"]:
-            pending_break = True
-
-    graph: dict[str, set[str]] = {slot: set() for slot in ALL_PHYSICAL_SLOTS}
-    physical_edges = []
-    for slots in side_slots.values():
-        physical_edges.extend(zip(slots, slots[1:]))
-    physical_edges.extend((("N01", "W22"), ("N22", "E22"), ("E01", "S22"), ("S01", "W01")))
-    for left, right in physical_edges:
-        if frozenset((left, right)) not in break_edges:
-            graph[left].add(right)
-            graph[right].add(left)
+    graph, components = _supply_topology(cfg_path)
 
     vdd_net: dict[str, str] = {}
     dvdd_net: dict[str, str] = {}
@@ -161,18 +211,7 @@ def write_canonical_verilog(
     floating_supply_nets: list[str] = []
     floating_power_index = 0
     floating_ground_index = 0
-    remaining = set(graph)
-    while remaining:
-        seed = min(remaining)
-        component = set()
-        stack = [seed]
-        while stack:
-            slot = stack.pop()
-            if slot in component:
-                continue
-            component.add(slot)
-            stack.extend(graph[slot] - component)
-        remaining -= component
+    for component in components:
         power_slots = sorted(
             slot for slot in component
             if slot in design.components and design.components[slot].macro == POWER_CELL
@@ -235,7 +274,8 @@ def write_canonical_verilog(
             vss_net.update({slot: vss for slot in component})
             dvss_net.update({slot: dvss for slot in component})
 
-    physical_ports = list(ALL_PHYSICAL_SLOTS)
+    floating_dvss_ports = [name for name, _slot in _floating_dvss_regions(design, components)]
+    physical_ports = list(ALL_PHYSICAL_SLOTS) + floating_dvss_ports
     port_names = physical_ports + [pin["name"] for pin in pins]
     lines = [f"module {safe_identifier(design.name)} ("]
     lines.extend(f"    {name}{',' if i + 1 < len(port_names) else ''}" for i, name in enumerate(port_names))

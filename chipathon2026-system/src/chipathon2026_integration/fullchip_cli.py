@@ -256,7 +256,7 @@ def main(argv: list[str] | None = None) -> int:
         cell_map = output / f"{chip.name}_cell_names.json"
         write_integrated_def(integrated_def, chip, placements, ring_def)
         write_integrated_component_lef(component_lef, chip, placements)
-        write_top_verilog(top_verilog, chip, placements)
+        write_top_verilog(top_verilog, chip, placements, ring_verilog)
         gds_manifest = {
             "chip_name": chip.name,
             "chip_diearea_microns": [str(value) for value in chip.diearea],
