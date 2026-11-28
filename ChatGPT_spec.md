@@ -1072,6 +1072,9 @@ the integrated structural-Verilog inputs for the selected chip.
 Do not generate a shared `build/integrated/lvs_config.json`. Manifests and LVS
 runs use the chip-specific file so configurations for other chips are not
 overwritten.
+The chip-specific configuration sets `LVS_NOFLATTEN` to the final integrated
+top-cell names of all projects, including team-prefixed wrapper names where
+the original project top required renaming.
 The generated LVS environment uses runtime directories named with the actual
 `TOP_SOURCE` value: `WORK_ROOT=$HOME/work/<TOP_SOURCE>`,
 `LOG_ROOT=$HOME/logs/<TOP_SOURCE>`, and

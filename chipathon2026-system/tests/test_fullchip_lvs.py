@@ -133,6 +133,7 @@ def test_generates_hierarchical_configs_and_renamed_top_wrapper(tmp_path: Path):
     ]
     assert top["TOP_SOURCE"] == "demo"
     assert top["TOP_LAYOUT"] == "demo_lvs"
+    assert top["LVS_NOFLATTEN"] == ["A01_core", "B02_core"]
     assert top["LAYOUT_FILE"] == f"{integrated.resolve()}/$TOP_SOURCE.gds"
     assert top["A01_ROOT"] == str((data / "A01").resolve())
     assert top["B02_ROOT"] == str((data / "B02").resolve())

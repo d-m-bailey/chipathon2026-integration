@@ -189,6 +189,8 @@ The authoritative top-level configuration is
 `$(OUTPUT_ROOT)/lvs/<chip_name>_lvs_config.json`; the integration manifest and
 LVS runner use that chip-specific path. No shared
 `$(OUTPUT_ROOT)/lvs_config.json` is generated.
+Its `LVS_NOFLATTEN` list contains every project's final integrated top-cell
+name, including generated team-prefixed wrapper tops.
 After downloading participant data and building the integrated chip, run
 device-level LVS with:
 

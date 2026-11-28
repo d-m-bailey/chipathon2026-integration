@@ -603,6 +603,7 @@ def generate_lvs_configs(
     wrappers_dir.mkdir(exist_ok=True)
     project_configs, definitions, wrappers = [], {}, []
     all_spice, all_verilog = [], []
+    project_top_cells: list[str] = []
     participant_sources: set[Path] = set()
     standard_libraries = set()
     team_roots: dict[str, Path] = {}
@@ -647,6 +648,8 @@ def generate_lvs_configs(
         source_top, integrated_top = details.get("source_top"), details.get("integrated_top")
         if not isinstance(source_top, str) or not isinstance(integrated_top, str):
             raise ConfigError(f"{team}: placement manifest has invalid top-cell names")
+        if integrated_top not in project_top_cells:
+            project_top_cells.append(integrated_top)
         top_definitions = [
             (kind, source_file) for source_file in local_sources
             for name, kind in _source_definitions(source_file) if name == source_top
@@ -702,7 +705,7 @@ def generate_lvs_configs(
         "EXTRACT_FLATGLOB": [""],
         "EXTRACT_ABSTRACT": [""],
         "LVS_FLATTEN": [""],
-        "LVS_NOFLATTEN": [""],
+        "LVS_NOFLATTEN": project_top_cells,
         "LVS_IGNORE": [""],
         "LAYOUT_FILE": f"{portable_path(integrated_root)}/$TOP_SOURCE.gds",
         "LVS_SPICE_FILES": [local_source(path) for path in all_spice],

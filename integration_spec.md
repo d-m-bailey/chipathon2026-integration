@@ -1029,6 +1029,10 @@ and chip-level wrappers.  The emitted configuration must contain no unresolved
 project-root variables and every referenced local file must exist before LVS
 is started.
 
+The top-level `LVS_NOFLATTEN` list shall contain the final integrated top-cell
+name of every project, in integration-project order. Use the renamed wrapper
+top when integration has prefixed a source top with its team code.
+
 The top-level configuration defines one `<TEAM>_ROOT` value for every
 integrated project. The generated LVS environment script exports the identical
 set of project-code variables, and the direct LVS runner passes those same
