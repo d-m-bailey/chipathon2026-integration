@@ -388,6 +388,41 @@ def test_top_verilog_separates_input_pad_and_core_net(tmp_path: Path):
     assert ".FLOAT_DVSS_2(FLOAT_DVSS_2)" in text
 
 
+def test_top_verilog_groups_indexed_pad_names_as_buses(tmp_path: Path):
+    request = ProjectRequest("A09", "A", "NW")
+    pins = tuple(
+        {"name": name, "io_type": "bidirectional"}
+        for name in (
+            "qspi_csn[0]", "qspi_csn[1]",
+            "qspi_io[0]", "qspi_io[1]", "qspi_io[2]", "qspi_io[3]",
+        )
+    )
+    artifacts = SimpleNamespace(
+        request=request,
+        pins=pins,
+        interface={"pins": []},
+        interface_path=tmp_path / "interface.yaml",
+    )
+    placement = SimpleNamespace(
+        artifacts=artifacts,
+        integrated_top="A09_user_top",
+        transformed_slots=("W12", "W13", "W14", "W15", "W16", "W17"),
+    )
+    chip = ChipRequest("demo", _base_chip(tmp_path), 10, (request,))
+    output = tmp_path / "demo.v"
+
+    write_top_verilog(output, chip, [placement])
+
+    text = output.read_text(encoding="utf-8")
+    assert "    A09_qspi_csn," in text
+    assert "    A09_qspi_io\n" in text
+    assert "inout [1:0] A09_qspi_csn;" in text
+    assert "inout [3:0] A09_qspi_io;" in text
+    assert "inout A09_qspi_csn[0];" not in text
+    assert ".W12(A09_qspi_csn[0])" in text
+    assert ".W17(A09_qspi_io[3])" in text
+
+
 def test_integrated_component_lef_defines_padring_and_project_macros(tmp_path: Path):
     request = ProjectRequest("A01", "A", "NW")
     placement = SimpleNamespace(

@@ -1337,6 +1337,14 @@ top-level structural Verilog declares one floating wire per such port and
 connects it directly to the padring instance; it does not connect that wire to
 another top-level net.
 
+The integrated top-level structural Verilog groups contiguous team-prefixed
+pad signals with trailing numeric selects into vector ports. For example,
+`A09_qspi_csn[0]` and `A09_qspi_csn[1]` produce one module-list entry
+`A09_qspi_csn` and `inout [1:0] A09_qspi_csn;`. Padring connections retain
+their individual bit selects, and indexed internal wires and project-instance
+ports are grouped consistently. Existing signal types remain unchanged. A
+scalar/bus collision or non-contiguous set of indices is an error.
+
 Layout text layers contain text objects only. Do not create square, box, or
 polygon marker geometry on a text-purpose layer. Pin rectangles remain on the
 corresponding routing-metal layer.

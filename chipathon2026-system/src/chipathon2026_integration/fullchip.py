@@ -864,6 +864,65 @@ def write_integrated_component_lef(
     path.write_text("\n".join(lines), encoding="utf-8")
 
 
+BUS_SIGNAL_RE = re.compile(r"^(?P<base>.+)\[(?P<index>\d+)\]$")
+
+
+def _group_verilog_names(names: Iterable[str]) -> list[tuple[str, tuple[int, int] | None]]:
+    """Group trailing numeric bit selects while preserving first-seen order."""
+    groups: dict[str, set[int] | None] = {}
+    order: list[str] = []
+    for name in names:
+        match = BUS_SIGNAL_RE.fullmatch(name)
+        base = match.group("base") if match else name
+        index = int(match.group("index")) if match else None
+        if base not in groups:
+            groups[base] = set() if index is not None else None
+            order.append(base)
+        elif (groups[base] is None) != (index is None):
+            raise ConfigError(f"Verilog name {base!r} is used as both a scalar and a bus")
+        if index is not None:
+            assert groups[base] is not None
+            groups[base].add(index)
+    result = []
+    for base in order:
+        indices = groups[base]
+        if indices is not None and indices != set(range(min(indices), max(indices) + 1)):
+            raise ConfigError(f"Verilog bus {base!r} has non-contiguous bit indices")
+        result.append((base, None if indices is None else (max(indices), min(indices))))
+    return result
+
+
+def _verilog_declarations(kind: str, names: Iterable[str]) -> list[str]:
+    declarations = []
+    for name, bounds in _group_verilog_names(names):
+        width = "" if bounds is None else f" [{bounds[0]}:{bounds[1]}]"
+        declarations.append(f"  {kind}{width} {name};")
+    return declarations
+
+
+def _instance_connections(connections: dict[str, str]) -> str:
+    grouped_ports = _group_verilog_names(connections)
+    rendered = []
+    for port, bounds in grouped_ports:
+        if bounds is None:
+            rendered.append(f".{port}({connections[port]})")
+            continue
+        high, low = bounds
+        indexed_nets = [connections[f"{port}[{index}]"] for index in range(high, low - 1, -1)]
+        net_matches = [BUS_SIGNAL_RE.fullmatch(net) for net in indexed_nets]
+        if (
+            all(net_matches)
+            and len({match.group("base") for match in net_matches if match}) == 1
+            and [int(match.group("index")) for match in net_matches if match]
+            == list(range(high, low - 1, -1))
+        ):
+            expression = net_matches[0].group("base")
+        else:
+            expression = "{" + ", ".join(indexed_nets) + "}"
+        rendered.append(f".{port}({expression})")
+    return ", ".join(rendered)
+
+
 def write_top_verilog(
     path: Path,
     chip: ChipRequest,
@@ -898,16 +957,18 @@ def write_top_verilog(
         for port in floating_dvss_ports:
             padring_connections[port] = port
     all_nets = sorted(set(padring_connections.values()) | {n for c in project_connections.values() for n in c.values()})
+    grouped_physical_ports = [name for name, _bounds in _group_verilog_names(physical_ports)]
     lines = [f"module {chip.name} (", *[
-        f"    {name}{',' if i + 1 < len(physical_ports) else ''}" for i, name in enumerate(physical_ports)
+        f"    {name}{',' if i + 1 < len(grouped_physical_ports) else ''}"
+        for i, name in enumerate(grouped_physical_ports)
     ], ");"]
-    lines.extend(f"  inout {name};" for name in physical_ports)
-    lines.extend(f"  wire {name};" for name in all_nets if name not in physical_ports)
+    lines.extend(_verilog_declarations("inout", physical_ports))
+    lines.extend(_verilog_declarations("wire", (name for name in all_nets if name not in physical_ports)))
     ring_connections = ", ".join(f".{port}({net})" for port, net in sorted(padring_connections.items()))
     lines.append(f"  {chip.name}_padring PADRING ({ring_connections});")
     for placement in placements:
         team = placement.artifacts.request.team
-        connections = ", ".join(f".{port}({net})" for port, net in project_connections[team].items())
+        connections = _instance_connections(project_connections[team])
         lines.append(f"  {placement.integrated_top} {team}_PROJECT ({connections});")
     lines.extend(["endmodule", ""])
     path.write_text("\n".join(lines), encoding="utf-8")

@@ -158,6 +158,11 @@ top-level Verilog connects that
 port to its own otherwise-unconnected floating wire. Text-purpose layout
 layers contain labels only; terminal rectangles stay on their metal layers.
 
+The integrated top-level Verilog emits contiguous indexed pad names as buses.
+For example, `A09_qspi_io[0]` through `A09_qspi_io[3]` become
+`inout [3:0] A09_qspi_io;`, while each padring connection continues to use its
+individual vector bit. Scalar ports and signal types are unchanged.
+
 The structural Verilog includes every DEF component for LVS, including
 device-containing `fill5`, `brk5`, and corner cells. Their available supply
 ports connect to the common ground and neighboring canonical DVDD segment;

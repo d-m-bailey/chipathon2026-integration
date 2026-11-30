@@ -616,6 +616,16 @@ Control signals, bus suffixes, power, ground, and analog terminals retain the
 existing canonical project-interface rules. Top-level signal names are
 team-prefixed unless already prefixed case-insensitively.
 
+Integrated structural Verilog represents top-level signals ending in a
+numeric bus select as vectors. Contiguous names `<net>[m]` through `<net>[n]`
+appear once in the module port list as `<net>` and are declared using
+`inout [m:n] <net>;`, with the larger index first. Individual padring instance
+connections continue to select the corresponding vector bit. Scalar signals
+and their existing port types are unchanged. Indexed internal wires and user
+project instance ports are grouped consistently so the emitted file remains
+valid structural Verilog. A scalar/bus name collision or non-contiguous set of
+indices is an error.
+
 An input cell's external physical PAD net and project-facing `Y` net must not
 be shorted merely because both derive from the same participant pad name. The
 external port and GDS label retain `<team>_<pad>`, while the structural wrapper
