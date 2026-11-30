@@ -237,6 +237,14 @@ make -f chipathon2026-system/Makefile.fullchip CHIP_CONFIG=integration.yaml
 make -f chipathon2026-system/Makefile.lvs run-lvs CHIP_CONFIG=integration.yaml
 ```
 
+The LVS runner calls `run_extract` first, checks merge shorts with
+`check_extraction`, and repairs any top-level ports Magic dropped from
+`<TOP_LAYOUT>.layout.spice`. The original extracted netlist is maintained as
+`<TOP_LAYOUT>.org.layout.spice`; missing ports are added to the top `.subckt`
+and connected within their reported short group using zero-ohm resistors.
+Netgen is then run through `run_full_lvs --noextract`, preventing a second
+extraction from replacing the repaired netlist.
+
 `chipathon-build-project-defs` reads the integration YAML and generates the
 canonical project DEFs for every listed team. It uses each downloaded project's
 configured GDS, measures its physical-content bounding box (non-tap/non-fill

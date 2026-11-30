@@ -1088,6 +1088,17 @@ The generated LVS environment uses runtime directories named with the actual
 source top name; never emit it literally and never append the layout-only
 `_lvs` suffix. The direct runner uses the same expanded paths.
 
+Top-level LVS runs extraction separately with `EXT_DIR=$WORK_ROOT/ext`, empty
+`CIFIN_STYLE`, and empty `EXTRACT_STYLE`, then runs
+`$LVS_ROOT/check_extraction` on that directory. For each merge-short group
+reported for `TOP_LAYOUT`, repair `<TOP_LAYOUT>.layout.spice` by adding ports
+dropped by extraction and zero-ohm resistors connecting those ports to an
+existing port in the same group. Insert resistors immediately before the top
+`.ends` and never merge distinct groups. Maintain
+`<TOP_LAYOUT>.org.layout.spice` reentrantly: back up when the layout SPICE file
+is newer than `<TOP_LAYOUT>.ext`, otherwise restore from the backup. Run Netgen
+afterward using `run_full_lvs --noextract`.
+
 When saving downloaded metadata such as info.yaml, stale files should not silently be reused.
 
 The current command style is:

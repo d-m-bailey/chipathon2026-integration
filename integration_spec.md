@@ -1130,6 +1130,9 @@ The environment file shall export at least:
 - `LVS_BUILD_ROOT`, containing generated LVS configurations and wrappers; and
 - one absolute `<TEAM>_ROOT` for every downloaded project source tree.
 
+For extraction, additionally set `EXT_DIR=$WORK_ROOT/ext`, `CIFIN_STYLE=` and
+`EXTRACT_STYLE=` explicitly.
+
 All emitted values must be shell-quoted safely. Environment files must not
 contain authentication tokens or inherit unrelated project-root variables.
 Required directories are created before execution. Existing caller values for
@@ -1159,14 +1162,24 @@ full-chip integration command, and an LVS-run command. The run stage consumes
 the artifacts already emitted by integration and the exact project files under
 `data_root` that integration validated. It must not download, replace, or
 otherwise mutate project input data. Project acquisition remains exclusively a
-separate pre-integration operation. The run stage invokes:
+separate pre-integration operation. The run stage performs extraction and
+comparison separately. It first invokes
+`$LVS_ROOT/run_extract <generated-chip-lvs-config>`, followed by
+`$LVS_ROOT/check_extraction $WORK_ROOT/ext`.
 
-```text
-$LVS_ROOT/run_full_lvs <generated-chip-lvs-config>
-```
+Parse the merge-short report for `<TOP_LAYOUT>` into separate short groups.
+Before editing `$EXT_DIR/<TOP_LAYOUT>.layout.spice`, compare it with
+`$EXT_DIR/<TOP_LAYOUT>.ext`. If the layout SPICE file is newer, copy it to
+`$EXT_DIR/<TOP_LAYOUT>.org.layout.spice`; otherwise restore the layout SPICE
+file from that backup. For each reported group, add every dropped port to the
+top `.subckt` port list and insert a uniquely named zero-ohm resistor from each
+added port to an existing port in the same group immediately before the top
+`.ends`. Never join separate report groups.
 
-with the complete generated environment described above. The command returns
-nonzero for any prerequisite, download, environment preflight, configuration,
+After repair, invoke
+`$LVS_ROOT/run_full_lvs --noextract <generated-chip-lvs-config>`. Every command
+uses the complete generated environment described above and returns nonzero
+for any prerequisite, download, environment preflight, configuration,
 extraction, collision, or LVS comparison failure.
 
 Outputs include:

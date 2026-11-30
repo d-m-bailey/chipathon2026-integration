@@ -801,6 +801,128 @@ def render_environment(environment: dict[str, str]) -> str:
     return "".join(lines)
 
 
+def _top_merge_short_groups(output: str, top_layout: str) -> list[list[str]]:
+    """Return unique port groups reported for the extracted top cell."""
+    lines = output.splitlines()
+    groups: list[list[str]] = []
+    collecting = False
+    for line in lines:
+        stripped = line.strip()
+        if stripped == top_layout:
+            collecting = True
+            continue
+        if not collecting:
+            continue
+        if not stripped:
+            break
+        ports = re.findall(r'"([^"]+)"', line)
+        if not ports:
+            break
+        unique = list(dict.fromkeys(ports))
+        if len(unique) > 1:
+            groups.append(unique)
+    return groups
+
+
+def _repair_extracted_top_netlist(
+    ext_dir: Path, top_layout: str, groups: list[list[str]],
+) -> dict[str, Any]:
+    netlist = ext_dir / f"{top_layout}.layout.spice"
+    original = ext_dir / f"{top_layout}.org.layout.spice"
+    extraction = ext_dir / f"{top_layout}.ext"
+    for required in (netlist, extraction):
+        if not required.is_file():
+            raise ConfigError(f"missing extracted LVS file: {required}")
+
+    if netlist.stat().st_mtime_ns > extraction.stat().st_mtime_ns:
+        shutil.copy2(netlist, original)
+        action = "backed_up"
+    else:
+        if not original.is_file():
+            raise ConfigError(
+                f"cannot restore reentrant extracted netlist; backup is missing: {original}"
+            )
+        shutil.copy2(original, netlist)
+        action = "restored"
+
+    lines = netlist.read_text(encoding="utf-8").splitlines()
+    subckt_start = None
+    header_end = None
+    top_ports: list[str] = []
+    for index, line in enumerate(lines):
+        fields = line.split()
+        if len(fields) >= 2 and fields[0].casefold() == ".subckt" and fields[1].strip('"') == top_layout:
+            subckt_start = index
+            top_ports.extend(field.strip('"') for field in fields[2:])
+            header_end = index + 1
+            while header_end < len(lines) and lines[header_end].lstrip().startswith("+"):
+                top_ports.extend(
+                    field.strip('"') for field in lines[header_end].lstrip()[1:].split()
+                )
+                header_end += 1
+            break
+    if subckt_start is None or header_end is None:
+        raise ConfigError(f"extracted netlist has no .subckt {top_layout}: {netlist}")
+
+    subckt_end = next(
+        (
+            index for index in range(header_end, len(lines))
+            if lines[index].split() and lines[index].split()[0].casefold() == ".ends"
+        ),
+        None,
+    )
+    if subckt_end is None:
+        raise ConfigError(f"extracted netlist has no .ends for {top_layout}: {netlist}")
+
+    existing_ports = set(top_ports)
+    added_ports: list[str] = []
+    resistors: list[tuple[str, str]] = []
+    for group in groups:
+        anchor = next((port for port in group if port in existing_ports), None)
+        if anchor is None:
+            raise ConfigError(
+                "cannot repair extracted top short group because none of its ports "
+                f"remain in the .subckt header: {', '.join(group)}"
+            )
+        for port in group:
+            if port in existing_ports:
+                continue
+            existing_ports.add(port)
+            added_ports.append(port)
+            resistors.append((port, anchor))
+
+    if added_ports:
+        lines.insert(header_end, "+ " + " ".join(added_ports))
+        subckt_end += 1
+
+    used_resistor_numbers = {
+        int(match.group(1))
+        for line in lines[subckt_start:subckt_end]
+        for match in [re.match(r"^\s*[Rr](\d+)\b", line)]
+        if match
+    }
+    next_resistor = 0
+    resistor_lines = []
+    for port, anchor in resistors:
+        while next_resistor in used_resistor_numbers:
+            next_resistor += 1
+        resistor_lines.append(f"R{next_resistor} {port} {anchor} 0.000000")
+        used_resistor_numbers.add(next_resistor)
+        next_resistor += 1
+    if resistor_lines:
+        lines[subckt_end:subckt_end] = resistor_lines
+
+    netlist.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return {
+        "backup_action": action,
+        "netlist": str(netlist),
+        "backup": str(original),
+        "added_ports": added_ports,
+        "added_resistors": resistor_lines,
+        "short_groups": groups,
+    }
+
+
 def run_lvs(config: Path, lvs_root: Path, work_root: Path, log_root: Path, signoff_root: Path,
             pdk_root: Path, pdk: str, *, environment: dict[str, str] | None = None) -> int:
     env = os.environ.copy()
@@ -824,5 +946,40 @@ def run_lvs(config: Path, lvs_root: Path, work_root: Path, log_root: Path, signo
     )
     if preflight.returncode:
         raise ConfigError(f"LVS environment preflight failed: {preflight.stderr.strip()}")
-    result = subprocess.run([str(lvs_root / "run_full_lvs"), str(config.resolve())], env=env)
+    config_data = load_lvs_config(config)
+    top_layout = config_data.get("TOP_LAYOUT")
+    if not isinstance(top_layout, str) or not top_layout:
+        raise ConfigError(f"generated LVS configuration has invalid TOP_LAYOUT: {config}")
+    ext_dir = work_root / "ext"
+    extraction_env = env.copy()
+    extraction_env.update({
+        "EXT_DIR": str(ext_dir.resolve()),
+        "CIFIN_STYLE": "",
+        "EXTRACT_STYLE": "",
+    })
+    extraction = subprocess.run(
+        [str(lvs_root / "run_extract"), str(config.resolve())], env=extraction_env
+    )
+    if extraction.returncode:
+        return extraction.returncode
+    check = subprocess.run(
+        [str(lvs_root / "check_extraction"), str(ext_dir.resolve())],
+        env=extraction_env, text=True, capture_output=True,
+    )
+    if check.stdout:
+        print(check.stdout, end="")
+    if check.stderr:
+        print(check.stderr, end="", file=sys.stderr)
+    if check.returncode:
+        return check.returncode
+    groups = _top_merge_short_groups(check.stdout, top_layout)
+    repair = _repair_extracted_top_netlist(ext_dir, top_layout, groups)
+    print(
+        f"Repaired {top_layout}: added {len(repair['added_ports'])} port(s) and "
+        f"{len(repair['added_resistors'])} zero-ohm resistor(s)."
+    )
+    result = subprocess.run(
+        [str(lvs_root / "run_full_lvs"), "--noextract", str(config.resolve())],
+        env=extraction_env,
+    )
     return result.returncode

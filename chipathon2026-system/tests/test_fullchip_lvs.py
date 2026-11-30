@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -6,18 +7,113 @@ import pytest
 from chipathon2026_integration.errors import ConfigError
 from chipathon2026_integration.fullchip_lvs import (
     RepositoryFileNotFound,
+    _repair_extracted_top_netlist,
     _recreate_data_root,
+    _top_merge_short_groups,
     download_projects,
     generate_lvs_configs,
     load_repo_list,
     relative_includes,
     resolve_default_branch,
+    run_lvs,
 )
 from chipathon2026_integration.fullchip_lvs_cli import (
     _format_elapsed,
     _print_download_summary,
 )
 from chipathon2026_integration.virtual_def import BLOCK_VARIANTS
+
+
+def test_repairs_missing_extracted_top_ports_reentrantly(tmp_path: Path):
+    top = "SSCS_2026_01_lvs"
+    ext = tmp_path / "ext"
+    ext.mkdir()
+    extraction = ext / f"{top}.ext"
+    netlist = ext / f"{top}.layout.spice"
+    extraction.write_text("port records\n", encoding="utf-8")
+    netlist.write_text(
+        f".subckt {top} A40_VSS B18_VSS\n"
+        "R0 A40_VSS B18_VSS 0.000000\n"
+        f".ends {top}\n",
+        encoding="utf-8",
+    )
+    extraction_time = extraction.stat().st_mtime_ns
+    os.utime(netlist, ns=(extraction_time + 1_000_000, extraction_time + 1_000_000))
+    output = (
+        "Merge shorts: shorts between ports that do not appear in the extraction report.\n"
+        f"{top}\n"
+        ' "A09_VSS" "A40_VSS" "A09_VSS" "A40_VSS" '
+        '"A30_VSS" "B18_VSS" "A30_VSS" "B18_VSS"\n\n'
+    )
+    groups = _top_merge_short_groups(output, top)
+    assert groups == [["A09_VSS", "A40_VSS", "A30_VSS", "B18_VSS"]]
+
+    first = _repair_extracted_top_netlist(ext, top, groups)
+    first_text = netlist.read_text(encoding="utf-8")
+    assert first["backup_action"] == "backed_up"
+    assert "+ A09_VSS A30_VSS" in first_text
+    assert "R1 A09_VSS A40_VSS 0.000000" in first_text
+    assert "R2 A30_VSS A40_VSS 0.000000" in first_text
+    assert first_text.index("R2 A30_VSS") < first_text.index(f".ends {top}")
+
+    future = netlist.stat().st_mtime_ns + 1_000_000
+    os.utime(extraction, ns=(future, future))
+    second = _repair_extracted_top_netlist(ext, top, groups)
+    assert second["backup_action"] == "restored"
+    assert netlist.read_text(encoding="utf-8") == first_text
+
+
+def test_run_lvs_extracts_repairs_then_compares_without_extraction(tmp_path: Path, monkeypatch):
+    top = "demo_lvs"
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"TOP_LAYOUT": top}), encoding="utf-8")
+    lvs_root = tmp_path / "extra_be_checks"
+    work = tmp_path / "work"
+    calls = []
+
+    class Result:
+        def __init__(self, returncode=0, stdout="", stderr=""):
+            self.returncode = returncode
+            self.stdout = stdout
+            self.stderr = stderr
+
+    def fake_run(command, **kwargs):
+        calls.append((command, kwargs.get("env", {})))
+        executable = Path(command[0]).name
+        if executable == "run_extract":
+            ext = work / "ext"
+            ext.mkdir(parents=True)
+            extraction = ext / f"{top}.ext"
+            netlist = ext / f"{top}.layout.spice"
+            extraction.write_text("ports\n", encoding="utf-8")
+            netlist.write_text(
+                f".subckt {top} KEEP\n.ends {top}\n", encoding="utf-8"
+            )
+            stamp = extraction.stat().st_mtime_ns
+            os.utime(netlist, ns=(stamp + 1_000_000, stamp + 1_000_000))
+        if executable == "check_extraction":
+            return Result(stdout=f'{top}\n "MISSING" "KEEP"\n\n')
+        return Result()
+
+    monkeypatch.setattr("chipathon2026_integration.fullchip_lvs.subprocess.run", fake_run)
+    status = run_lvs(
+        config, lvs_root, work, tmp_path / "logs", tmp_path / "signoff",
+        tmp_path / "pdks", "gf180mcuD",
+    )
+
+    assert status == 0
+    commands = [command for command, _env in calls]
+    assert [Path(command[0]).name for command in commands] == [
+        "set_lvs_env.py", "run_extract", "check_extraction", "run_full_lvs",
+    ]
+    assert commands[-1][1:] == ["--noextract", str(config.resolve())]
+    extract_env = calls[1][1]
+    assert extract_env["EXT_DIR"] == str((work / "ext").resolve())
+    assert extract_env["CIFIN_STYLE"] == ""
+    assert extract_env["EXTRACT_STYLE"] == ""
+    repaired = (work / "ext" / f"{top}.layout.spice").read_text(encoding="utf-8")
+    assert "+ MISSING" in repaired
+    assert "R0 MISSING KEEP 0.000000" in repaired
 
 
 def _write_inputs(tmp_path: Path, *, conflict: bool = False):
