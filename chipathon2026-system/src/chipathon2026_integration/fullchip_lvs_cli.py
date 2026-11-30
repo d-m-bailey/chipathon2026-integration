@@ -100,6 +100,15 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--lvs-root", type=Path, default=Path("build/tools/extra_be_checks"))
     p.add_argument("--pdk-root", type=Path, default=Path("/foss/pdks"))
     p.add_argument("--pdk", default="gf180mcuD")
+    extraction = p.add_mutually_exclusive_group()
+    extraction.add_argument(
+        "--skip-extraction", action="store_true",
+        help="reuse a complete stale extraction instead of extracting again",
+    )
+    extraction.add_argument(
+        "--force-extraction", action="store_true",
+        help="extract again even when the existing extraction is newer than the layout",
+    )
     return p
 
 
@@ -147,6 +156,8 @@ def main(argv: list[str] | None = None) -> int:
                 config, args.lvs_root, Path(environment["WORK_ROOT"]),
                 Path(environment["LOG_ROOT"]), Path(environment["SIGNOFF_ROOT"]),
                 args.pdk_root, args.pdk, environment=environment,
+                skip_extraction=args.skip_extraction,
+                force_extraction=args.force_extraction,
             )
             summary = {"schema_version": 1, "chip_name": chip.name,
                        "status": "pass" if status == 0 else "fail", "returncode": status}

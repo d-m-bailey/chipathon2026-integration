@@ -1166,9 +1166,17 @@ the artifacts already emitted by integration and the exact project files under
 `data_root` that integration validated. It must not download, replace, or
 otherwise mutate project input data. Project acquisition remains exclusively a
 separate pre-integration operation. The run stage performs extraction and
-comparison separately. It first invokes
-`$LVS_ROOT/run_extract <generated-chip-lvs-config>`, followed by
-`$LVS_ROOT/check_extraction $WORK_ROOT/ext`.
+comparison separately. Extraction is complete only when nonempty
+`<TOP_LAYOUT>.layout.spice` and `<TOP_LAYOUT>.ext` (or `.ext.gz`) exist and the
+SPICE file contains an ordered top-level `.subckt`/`.ends` pair. Missing or
+incomplete output always invokes
+`$LVS_ROOT/run_extract <generated-chip-lvs-config>`; a skip request is ignored
+with a warning. For complete output, compare the extracted-netlist timestamp
+with `LAYOUT_FILE`. When the netlist is older, extract by default but allow
+`--skip-extraction`, printing a stale-extraction warning. When it is newer than
+or the same age as the layout, reuse it by default but allow
+`--force-extraction`, printing a forced-extraction warning. The switches are
+mutually exclusive. Then invoke `$LVS_ROOT/check_extraction $WORK_ROOT/ext`.
 
 Parse the merge-short report for `<TOP_LAYOUT>` into separate short groups.
 Before editing `$EXT_DIR/<TOP_LAYOUT>.layout.spice`, inspect

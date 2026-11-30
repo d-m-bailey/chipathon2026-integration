@@ -830,6 +830,8 @@ def _repair_extracted_top_netlist(
     netlist = ext_dir / f"{top_layout}.layout.spice"
     original = ext_dir / f"{top_layout}.org.layout.spice"
     extraction = ext_dir / f"{top_layout}.ext"
+    if not extraction.is_file() and extraction.with_suffix(".ext.gz").is_file():
+        extraction = extraction.with_suffix(".ext.gz")
     for required in (netlist, extraction):
         if not required.is_file():
             raise ConfigError(f"missing extracted LVS file: {required}")
@@ -926,8 +928,49 @@ def _repair_extracted_top_netlist(
     }
 
 
+def _runtime_layout_path(config: dict[str, Any], environment: dict[str, str]) -> Path:
+    resolved = resolve_json_variables(config)
+    value = resolved.get("LAYOUT_FILE")
+    if not isinstance(value, str) or not value.strip():
+        raise ConfigError("generated LVS configuration has invalid LAYOUT_FILE")
+
+    def replace(match: re.Match[str]) -> str:
+        name = match.group(1) or match.group(2)
+        if name in environment:
+            return environment[name]
+        raise ConfigError(f"unresolved runtime variable ${name} in LAYOUT_FILE")
+
+    return Path(VARIABLE_RE.sub(replace, value)).expanduser().resolve()
+
+
+def _extraction_artifacts_complete(ext_dir: Path, top_layout: str) -> tuple[bool, str]:
+    netlist = ext_dir / f"{top_layout}.layout.spice"
+    extraction = ext_dir / f"{top_layout}.ext"
+    if not extraction.is_file():
+        extraction = ext_dir / f"{top_layout}.ext.gz"
+    if not netlist.is_file():
+        return False, f"missing {netlist}"
+    if not extraction.is_file():
+        return False, f"missing {ext_dir / (top_layout + '.ext')}"
+    if netlist.stat().st_size == 0 or extraction.stat().st_size == 0:
+        return False, "empty extracted netlist or .ext file"
+    text = netlist.read_text(encoding="utf-8", errors="replace")
+    subckt = re.search(
+        rf"(?im)^\s*\.subckt\s+\"?{re.escape(top_layout)}\"?(?:\s|$)", text
+    )
+    ends = re.search(
+        rf"(?im)^\s*\.ends(?:\s+\"?{re.escape(top_layout)}\"?)?\s*$", text
+    )
+    if subckt is None or ends is None or subckt.start() >= ends.start():
+        return False, f"incomplete top-level .subckt/.ends in {netlist}"
+    return True, "complete"
+
+
 def run_lvs(config: Path, lvs_root: Path, work_root: Path, log_root: Path, signoff_root: Path,
-            pdk_root: Path, pdk: str, *, environment: dict[str, str] | None = None) -> int:
+            pdk_root: Path, pdk: str, *, environment: dict[str, str] | None = None,
+            skip_extraction: bool = False, force_extraction: bool = False) -> int:
+    if skip_extraction and force_extraction:
+        raise ConfigError("--skip-extraction and --force-extraction are mutually exclusive")
     env = os.environ.copy()
     effective = {"LVS_ROOT": str(lvs_root.resolve()), "WORK_ROOT": str(work_root.resolve()),
                 "LOG_ROOT": str(log_root.resolve()), "SIGNOFF_ROOT": str(signoff_root.resolve()),
@@ -954,17 +997,49 @@ def run_lvs(config: Path, lvs_root: Path, work_root: Path, log_root: Path, signo
     if not isinstance(top_layout, str) or not top_layout:
         raise ConfigError(f"generated LVS configuration has invalid TOP_LAYOUT: {config}")
     ext_dir = work_root / "ext"
+    layout_file = _runtime_layout_path(config_data, {**env, **effective})
+    if not layout_file.is_file():
+        raise ConfigError(f"integrated layout file not found: {layout_file}")
+    complete, completeness_reason = _extraction_artifacts_complete(ext_dir, top_layout)
+    extracted_netlist = ext_dir / f"{top_layout}.layout.spice"
+    if not complete:
+        run_extraction = True
+        if skip_extraction:
+            print(
+                "WARNING: --skip-extraction ignored because extraction output is "
+                f"missing or incomplete: {completeness_reason}",
+                file=sys.stderr,
+            )
+    elif extracted_netlist.stat().st_mtime_ns < layout_file.stat().st_mtime_ns:
+        run_extraction = not skip_extraction
+        if skip_extraction:
+            print(
+                "WARNING: skipping extraction even though the extracted netlist is "
+                f"older than the layout file: {extracted_netlist} < {layout_file}",
+                file=sys.stderr,
+            )
+    else:
+        run_extraction = force_extraction
+        if force_extraction:
+            print(
+                "WARNING: forcing extraction even though the extracted netlist is "
+                f"newer than or the same age as the layout file: {extracted_netlist}",
+                file=sys.stderr,
+            )
+        else:
+            print(f"Reusing current extracted netlist: {extracted_netlist}")
     extraction_env = env.copy()
     extraction_env.update({
         "EXT_DIR": str(ext_dir.resolve()),
         "CIFIN_STYLE": "",
         "EXTRACT_STYLE": "",
     })
-    extraction = subprocess.run(
-        [str(lvs_root / "run_extract"), str(config.resolve())], env=extraction_env
-    )
-    if extraction.returncode:
-        return extraction.returncode
+    if run_extraction:
+        extraction = subprocess.run(
+            [str(lvs_root / "run_extract"), str(config.resolve())], env=extraction_env
+        )
+        if extraction.returncode:
+            return extraction.returncode
     check = subprocess.run(
         [str(lvs_root / "check_extraction"), str(ext_dir.resolve())],
         env=extraction_env, text=True, capture_output=True,

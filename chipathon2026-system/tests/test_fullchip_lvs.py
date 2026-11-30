@@ -77,8 +77,12 @@ def test_repairs_missing_extracted_top_ports_reentrantly(tmp_path: Path):
 
 def test_run_lvs_extracts_repairs_then_compares_without_extraction(tmp_path: Path, monkeypatch):
     top = "demo_lvs"
+    layout = tmp_path / "demo.gds"
+    layout.write_bytes(b"gds")
     config = tmp_path / "config.json"
-    config.write_text(json.dumps({"TOP_LAYOUT": top}), encoding="utf-8")
+    config.write_text(
+        json.dumps({"TOP_LAYOUT": top, "LAYOUT_FILE": str(layout)}), encoding="utf-8"
+    )
     lvs_root = tmp_path / "extra_be_checks"
     work = tmp_path / "work"
     calls = []
@@ -126,6 +130,47 @@ def test_run_lvs_extracts_repairs_then_compares_without_extraction(tmp_path: Pat
     repaired = (work / "ext" / f"{top}.layout.spice").read_text(encoding="utf-8")
     assert "+ MISSING" in repaired
     assert "R0 MISSING KEEP 0.000000" in repaired
+
+
+def test_run_lvs_reuses_complete_extraction_newer_than_layout(tmp_path: Path, monkeypatch):
+    top = "demo_lvs"
+    layout = tmp_path / "demo.gds"
+    layout.write_bytes(b"gds")
+    config = tmp_path / "config.json"
+    config.write_text(
+        json.dumps({"TOP_LAYOUT": top, "LAYOUT_FILE": str(layout)}), encoding="utf-8"
+    )
+    lvs_root = tmp_path / "extra_be_checks"
+    work = tmp_path / "work"
+    ext = work / "ext"
+    ext.mkdir(parents=True)
+    (ext / f"{top}.ext").write_text("ports\n", encoding="utf-8")
+    netlist = ext / f"{top}.layout.spice"
+    netlist.write_text(f".subckt {top} KEEP\n.ends {top}\n", encoding="utf-8")
+    fresh = layout.stat().st_mtime_ns + 1_000_000
+    os.utime(netlist, ns=(fresh, fresh))
+    commands = []
+
+    class Result:
+        returncode = 0
+        stderr = ""
+        def __init__(self, stdout=""):
+            self.stdout = stdout
+
+    def fake_run(command, **_kwargs):
+        commands.append(command)
+        return Result()
+
+    monkeypatch.setattr("chipathon2026_integration.fullchip_lvs.subprocess.run", fake_run)
+    status = run_lvs(
+        config, lvs_root, work, tmp_path / "logs", tmp_path / "signoff",
+        tmp_path / "pdks", "gf180mcuD",
+    )
+
+    assert status == 0
+    assert [Path(command[0]).name for command in commands] == [
+        "set_lvs_env.py", "check_extraction", "run_full_lvs",
+    ]
 
 
 def _write_inputs(tmp_path: Path, *, conflict: bool = False):
