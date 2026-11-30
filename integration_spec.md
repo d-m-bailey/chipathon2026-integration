@@ -222,14 +222,17 @@ variant:
 9. Require the PR-boundary width and height to fit the selected variant's
    usable width and height.
 10. Require the canonical project DEF DIEAREA and origin assumptions to match
-    the selected variant. The variant was selected using the physical-content
-    bounding box defined by the canonical project-DEF specification; do not
+    the selected variant. During project-DEF generation, if the valid PR-boundary
+    width and height exactly match exactly one block variant, select that variant
+    before estimated minimum-area selection, subject to pin-capacity and endpoint
+    rules. Otherwise select using the physical-content bounding box; do not
     require that bbox to equal the PR boundary.
 
 Both PR-boundary size and origin are mandatory checks. A size-only bounding-box
 test is insufficient. The PR boundary remains the project footprint for
-full-chip containment, overlap, and spacing checks, but does not determine
-which minimum-area project-DEF variant is selected.
+full-chip containment, overlap, and spacing checks. It determines the generated
+variant only when its dimensions uniquely and exactly match one block size;
+otherwise estimated physical-content selection applies.
 
 ## 6. Quadrant transformations
 

@@ -853,9 +853,12 @@ cell. In `measure_project_gds.py`, PR_bndry is optional diagnostic metadata:
 missing, nonrectangular, multiple, or nonpositive boundaries must not abort
 physical-content measurement. Print a diagnostic and set `prboundary_dbu` and
 `prboundary_microns` to null when unavailable. Valid boundaries remain recorded.
-The `pr_boundary` layer is not used to derive project dimensions because
-it can describe the selected block size rather than the minimum physical size
-of the project content.
+The `pr_boundary` layer is not used to derive physical-content dimensions.
+However, when a valid PR-boundary width and height exactly match exactly one
+variant in `blocks.data`, select that variant directly before minimum-area or
+digital area-fallback selection. Pin capacity and endpoint rules still apply;
+reject an exact match that violates either rule. If there is no unique exact
+size match, use the physical-content selection policy below.
 
 Classify project type using only cells that contain direct physical geometry on
 the PDK-mapped poly, diffusion, or MIM-cap layers. Ignore cells with no geometry
@@ -905,9 +908,10 @@ info.yaml to select every minimum-area fitting variant before its
 variant-specific padring and project DEF are generated. Fail if the required
 standard-cell library or layer mapping is unavailable, or if the selected
 geometry has no positive-area bounding box. An unknown type does not invalidate
-an otherwise valid physical-size measurement. The PR-boundary layer
-remains available for independent placement/containment validation; it does
-not determine the minimum-fitting variant.
+an otherwise valid physical-size measurement. The PR-boundary layer remains
+available for placement/containment validation and has the unique exact-size
+precedence described above; otherwise it does not determine the
+minimum-fitting variant.
 
 Independently of this sizing measurement, require exactly one rectangular
 PR-boundary shape and no other shapes directly in the project top cell on the

@@ -127,6 +127,26 @@ def test_minimal_variant_selection_preserves_equal_area_placements():
     )[0].code == "A"
 
 
+def test_exact_prboundary_size_overrides_estimated_minimum_area():
+    variants = select_block_variants(
+        project_width="100", project_height="100", pin_count=5,
+        io_types=["input_cmos"] * 5,
+        block_type="digital",
+        prboundary_width="1110", prboundary_height="1110",
+    )
+    assert [variant.code for variant in variants] == ["A"]
+
+
+def test_exact_prboundary_match_still_enforces_pin_capacity():
+    with pytest.raises(ConfigError, match="exactly matches block D.*only 12"):
+        select_block_variants(
+            project_width="100", project_height="100", pin_count=13,
+            io_types=["input_cmos"] * 13,
+            block_type="digital",
+            prboundary_width="605", prboundary_height="605",
+        )
+
+
 def test_variant_selection_enforces_endpoint_supply_pads():
     variants = select_block_variants(
         project_width="500", project_height="500", pin_count=5,

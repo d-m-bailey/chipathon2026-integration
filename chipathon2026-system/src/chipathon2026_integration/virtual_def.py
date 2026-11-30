@@ -81,6 +81,8 @@ def select_block_variants(
     pin_count: int,
     io_types: Iterable[str],
     block_type: str = "unknown",
+    prboundary_width: Decimal | str | int | float | None = None,
+    prboundary_height: Decimal | str | int | float | None = None,
 ) -> tuple[BlockVariant, ...]:
     width, height = _decimal(project_width, "project width"), _decimal(project_height, "project height")
     if width <= 0 or height <= 0 or pin_count < 0:
@@ -88,6 +90,28 @@ def select_block_variants(
     ordered_io_types = tuple(io_types)
     if len(ordered_io_types) != pin_count:
         raise ConfigError("ordered io_type count must match participant pin count")
+    if (prboundary_width is None) != (prboundary_height is None):
+        raise ConfigError("PR-boundary width and height must be provided together")
+    if prboundary_width is not None and prboundary_height is not None:
+        boundary_width = _decimal(prboundary_width, "PR-boundary width")
+        boundary_height = _decimal(prboundary_height, "PR-boundary height")
+        exact = [
+            variant for variant in BLOCK_VARIANTS.values()
+            if variant.width == boundary_width and variant.height == boundary_height
+        ]
+        if len(exact) == 1:
+            variant = exact[0]
+            if pin_count > len(variant.slots):
+                raise ConfigError(
+                    f"PR boundary exactly matches block {variant.code}, but it has only "
+                    f"{len(variant.slots)} user I/O slots for {pin_count} pins"
+                )
+            if not _variant_endpoint_eligible(variant, ordered_io_types):
+                raise ConfigError(
+                    f"PR boundary exactly matches block {variant.code}, but its endpoint "
+                    "power/ground requirement is not satisfied"
+                )
+            return (variant,)
     fitting = [
         variant for variant in BLOCK_VARIANTS.values()
         if block_size_fits(variant, width, height, block_type)

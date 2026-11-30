@@ -227,6 +227,13 @@ def main(argv: list[str] | None = None) -> int:
                 entry["text"] for entry in size_data.get("top_cell_text", [])
                 if isinstance(entry, dict) and isinstance(entry.get("text"), str)
             ]
+            prboundary = size_data.get("prboundary_microns")
+            prboundary_size = (
+                (Decimal(str(prboundary[2])) - Decimal(str(prboundary[0])),
+                 Decimal(str(prboundary[3])) - Decimal(str(prboundary[1])))
+                if isinstance(prboundary, list) and len(prboundary) == 4
+                else (None, None)
+            )
             micron_to_dbu(project_width, design.units, "project width")
             micron_to_dbu(project_height, design.units, "project height")
             fitting = select_block_variants(
@@ -235,6 +242,8 @@ def main(argv: list[str] | None = None) -> int:
                 pin_count=len(pins),
                 io_types=(str(pin.get("io_type")) for pin in pins),
                 block_type=size_data.get("block_type", "unknown"),
+                prboundary_width=prboundary_size[0],
+                prboundary_height=prboundary_size[1],
             )
             if args.variant:
                 selected = BLOCK_VARIANTS[args.variant]
@@ -286,12 +295,21 @@ def main(argv: list[str] | None = None) -> int:
                 entry["text"] for entry in size_data.get("top_cell_text", [])
                 if isinstance(entry, dict) and isinstance(entry.get("text"), str)
             ]
+            prboundary = size_data.get("prboundary_microns")
+            prboundary_size = (
+                (Decimal(str(prboundary[2])) - Decimal(str(prboundary[0])),
+                 Decimal(str(prboundary[3])) - Decimal(str(prboundary[1])))
+                if isinstance(prboundary, list) and len(prboundary) == 4
+                else (None, None)
+            )
             variants = select_block_variants(
                 project_width=project_width,
                 project_height=project_height,
                 pin_count=len(pins),
                 io_types=(str(pin.get("io_type")) for pin in pins),
                 block_type=size_data.get("block_type", "unknown"),
+                prboundary_width=prboundary_size[0],
+                prboundary_height=prboundary_size[1],
             )
             layers = tuple(args.routing_layers or GF180_ROUTING_LAYERS)
             lef_paths = required_lef_paths(args.tech_pdk)

@@ -402,6 +402,11 @@ This diagnostic alone does not fail the audit, including `--strict`.
 `measure_project_gds.py` also treats PR_bndry as optional metadata. Missing or
 malformed boundaries print a diagnostic and produce null `prboundary_dbu` and
 `prboundary_microns`; physical-content dimensions are still calculated normally.
+When a valid PR boundary exactly matches the width and height of exactly one
+block variant, project-DEF generation selects that variant directly instead of
+using estimated minimum-area selection. Pin-count and endpoint constraints
+remain mandatory. Without a unique exact match, normal physical-content sizing
+and digital-area fallback apply.
 
 When minimum-area selection includes corner block D or a B-family block, the
 build also emits the next larger fitting non-corner alternatives: E-family
