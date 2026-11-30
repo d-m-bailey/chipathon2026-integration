@@ -210,6 +210,10 @@ def build_gds(manifest, output):
     ring_instance.flatten(1)
     if direct_instance_count(top, ring_destination.cell_index()) != 0:
         raise RuntimeError("padring instance remains after flattening into integrated top")
+    ring_destination_index = ring_destination.cell_index()
+    target.delete_cell(ring_destination_index)
+    if target.cell(manifest["padring_top"]) is not None:
+        raise RuntimeError("orphaned padring cell remains after deletion")
 
     name_map = []
     dbu_report = {
@@ -222,6 +226,7 @@ def build_gds(manifest, output):
             "renamed_cells": ring_renames,
             "removed_top_level_text_count": removed_padring_text,
             "flattened_into_lvs_top": True,
+            "orphaned_padring_cell_deleted": True,
         },
         "projects": [],
     }

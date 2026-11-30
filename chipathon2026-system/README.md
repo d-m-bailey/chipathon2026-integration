@@ -36,7 +36,9 @@ dummy COMP, Poly2, and Metal1-Metal5 fill. The unfilled layout is retained as
 top-level LVS. Override the pinned script with `FILL_SCRIPT=...` when needed.
 Within the final GDS, padring-owned text is removed and the padring instance is
 flattened one level into `<chip>_lvs`, retaining the I/O-cell hierarchy.
-`<chip>_lvs` also contains the projects but no `<chip>_padring` cell. The
+The orphaned `<chip>_padring` cell definition is deleted before export, so it
+cannot appear as an additional GDS top cell. `<chip>_lvs` also contains the
+projects. The
 public `<chip>` top wraps that cell and the fill hierarchy. LVS selects the
 fill-free `<chip>_lvs` cell so Magic does not process dummy fill.
 

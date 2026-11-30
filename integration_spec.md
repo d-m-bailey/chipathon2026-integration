@@ -480,7 +480,10 @@ padring instance by one hierarchy level into `<chip_name>_lvs`. This preserves
 the I/O-cell hierarchy and geometry while eliminating the padring-cell
 boundary and its port labels before Magic extraction. The fill-free
 `<chip_name>_lvs` cell therefore contains the flattened padring contents and
-all project instances, but no `<chip_name>_padring` instance or cell. The
+all project instances. Immediately delete the orphaned
+`<chip_name>_padring` cell definition after flattening; it must not be exported
+as an additional GDS top cell. The final layout contains no
+`<chip_name>_padring` instance or cell. The
 public `<chip_name>` top contains exactly one `<chip_name>_lvs` instance plus
 the generated fill-cell instances. Top-level LVS reads the final filled GDS but
 sets `TOP_LAYOUT` to `<chip_name>_lvs` and `TOP_SOURCE` to `<chip_name>`, so

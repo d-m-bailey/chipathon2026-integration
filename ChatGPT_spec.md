@@ -1202,8 +1202,10 @@ context cells, and 0.001-micron DBU before setting up top-level LVS.
 Keep fill outside a dedicated `<chip>_lvs` layout cell. Before fill, remove all
 text directly owned by the padring top and flatten its sole instance one level
 into `<chip>_lvs`, retaining the I/O-cell hierarchy. That cell contains the
-flattened padring contents and projects but no `<chip>_padring` cell or
-generated fill hierarchy. The public `<chip>` cell
+flattened padring contents and projects. Delete the orphaned
+`<chip>_padring` cell definition immediately after flattening so it cannot be
+exported as an additional GDS top cell. `<chip>_lvs` contains no generated fill
+hierarchy. The public `<chip>` cell
 wraps `<chip>_lvs` and owns the fill instances. Top-level LVS uses
 `TOP_LAYOUT=<chip>_lvs`, `TOP_SOURCE=<chip>`, and the filled `<chip>.gds`,
 preventing Magic from processing fill while preserving a single tapeout GDS.
