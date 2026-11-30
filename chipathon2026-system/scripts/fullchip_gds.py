@@ -182,8 +182,13 @@ def build_gds(manifest, output):
     ring_destination = target.cell(manifest["padring_top"])
     if ring_destination is None:
         raise RuntimeError("integrated DEF is missing padring component cell %s" % manifest["padring_top"])
-    if direct_instance_count(top, ring_destination.cell_index()) != 1:
+    ring_instances = [
+        instance for instance in top.each_inst()
+        if instance.cell_index == ring_destination.cell_index()
+    ]
+    if len(ring_instances) != 1:
         raise RuntimeError("integrated DEF must contain exactly one padring instance")
+    ring_instance = ring_instances[0]
     ring_layout, ring_source, ring_bbox, ring_renames = read_source_tree(
         manifest["padring_gds"], expected_top=manifest["padring_top"]
     )
@@ -191,6 +196,20 @@ def build_gds(manifest, output):
         ring_destination, ring_source, ring_bbox, "padring"
     )
     require_unique_cell_names(target, "padring import")
+
+    # Magic must see the padring conductors in the LVS top cell. Hierarchical
+    # extraction of the shorted DVSS labels otherwise keeps an arbitrary port
+    # and creates Netgen proxy ports. Drop only text directly owned by the
+    # padring top, then replace its sole top-level instance by its contents.
+    removed_padring_text = 0
+    for layer_index in target.layer_indices():
+        for shape in list(ring_destination.shapes(layer_index).each()):
+            if shape.is_text():
+                shape.delete()
+                removed_padring_text += 1
+    ring_instance.flatten(1)
+    if direct_instance_count(top, ring_destination.cell_index()) != 0:
+        raise RuntimeError("padring instance remains after flattening into integrated top")
 
     name_map = []
     dbu_report = {
@@ -201,6 +220,8 @@ def build_gds(manifest, output):
             "source_bbox_microns": ring_bbox,
             "copied_bbox_microns": ring_copied_bbox,
             "renamed_cells": ring_renames,
+            "removed_top_level_text_count": removed_padring_text,
+            "flattened_into_lvs_top": True,
         },
         "projects": [],
     }
@@ -295,6 +316,8 @@ def build_gds(manifest, output):
     if any("KLAYOUTCONTEXT" in name for name in names):
         raise RuntimeError("exported GDS contains KLayout context helper cells")
     check_top = check.cell(lvs_cell_name)
+    if check.cell(manifest["padring_top"]) is not None:
+        raise RuntimeError("exported GDS still contains hierarchical padring cell %s" % manifest["padring_top"])
     check_layer = check.find_layer(int(manifest["pin_text_layer"]), int(manifest["pin_text_datatype"]))
     exported_labels = []
     if check_top is not None and check_layer is not None:

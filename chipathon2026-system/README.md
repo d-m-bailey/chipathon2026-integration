@@ -34,7 +34,9 @@ After assembly, the bundled GF180 scripts under `scripts/gf180_fill` generate
 dummy COMP, Poly2, and Metal1-Metal5 fill. The unfilled layout is retained as
 `<chip>_unfilled.gds`; `<chip>.gds` is the validated filled layout consumed by
 top-level LVS. Override the pinned script with `FILL_SCRIPT=...` when needed.
-Within the final GDS, `<chip>_lvs` contains only the padring and projects. The
+Within the final GDS, padring-owned text is removed and the padring instance is
+flattened one level into `<chip>_lvs`, retaining the I/O-cell hierarchy.
+`<chip>_lvs` also contains the projects but no `<chip>_padring` cell. The
 public `<chip>` top wraps that cell and the fill hierarchy. LVS selects the
 fill-free `<chip>_lvs` cell so Magic does not process dummy fill.
 

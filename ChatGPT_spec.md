@@ -1199,8 +1199,11 @@ stage. Preserve `<chip>_unfilled.gds` and write the filled public `<chip>.gds`
 with dummy COMP, Poly2, and Metal1-Metal5 fill using `no_scribe_line=true`.
 Validate the filled top name, unique hierarchy names, absence of KLayout
 context cells, and 0.001-micron DBU before setting up top-level LVS.
-Keep fill outside a dedicated `<chip>_lvs` layout cell. That cell contains the
-padring and projects but no generated fill hierarchy. The public `<chip>` cell
+Keep fill outside a dedicated `<chip>_lvs` layout cell. Before fill, remove all
+text directly owned by the padring top and flatten its sole instance one level
+into `<chip>_lvs`, retaining the I/O-cell hierarchy. That cell contains the
+flattened padring contents and projects but no `<chip>_padring` cell or
+generated fill hierarchy. The public `<chip>` cell
 wraps `<chip>_lvs` and owns the fill instances. Top-level LVS uses
 `TOP_LAYOUT=<chip>_lvs`, `TOP_SOURCE=<chip>`, and the filled `<chip>.gds`,
 preventing Magic from processing fill while preserving a single tapeout GDS.

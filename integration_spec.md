@@ -474,8 +474,13 @@ dummy COMP, Poly2, and Metal1 through Metal5 fill and writes the public
 the expected sole top cell, globally unique cell names, no context helper
 cells, and a 0.001-micron DBU before generating LVS configuration.
 
-The final hierarchy separates fill from the LVS view. The fill-free
-`<chip_name>_lvs` cell contains the padring and all project instances. The
+The final hierarchy separates fill from the LVS view. After assembly, remove
+all text directly owned by the imported padring top cell and flatten the sole
+padring instance by one hierarchy level into `<chip_name>_lvs`. This preserves
+the I/O-cell hierarchy and geometry while eliminating the padring-cell
+boundary and its port labels before Magic extraction. The fill-free
+`<chip_name>_lvs` cell therefore contains the flattened padring contents and
+all project instances, but no `<chip_name>_padring` instance or cell. The
 public `<chip_name>` top contains exactly one `<chip_name>_lvs` instance plus
 the generated fill-cell instances. Top-level LVS reads the final filled GDS but
 sets `TOP_LAYOUT` to `<chip_name>_lvs` and `TOP_SOURCE` to `<chip_name>`, so
@@ -483,9 +488,9 @@ Magic does not traverse or extract the dummy-fill hierarchy. `LAYOUT_FILE`
 continues to name `<chip_name>.gds` and must not be derived from `TOP_LAYOUT`.
 
 Every floating padring DVSS island is exposed as a `FLOAT_DVSS_<n>` padring
-port and as a DEF pin carrying matching layout text. Use its representative
+port and as a DEF pin carrying matching layout text before final assembly. Use its representative
 I/O cell's Metal2 DVSS geometry when present; otherwise use one Metal5 DVSS
-rectangle. The chip-level
+rectangle. Padring-owned text is removed when the padring is flattened. The chip-level
 structural Verilog declares a separate floating wire for every such port and
 connects it to the padring instance. Text-purpose GDS layers contain text
 objects only; generated square, box, and polygon markers are removed while
