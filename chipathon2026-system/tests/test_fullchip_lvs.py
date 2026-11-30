@@ -56,11 +56,23 @@ def test_repairs_missing_extracted_top_ports_reentrantly(tmp_path: Path):
     assert "R2 A30_VSS A40_VSS 0.000000" in first_text
     assert first_text.index("R2 A30_VSS") < first_text.index(f".ends {top}")
 
-    future = netlist.stat().st_mtime_ns + 1_000_000
-    os.utime(extraction, ns=(future, future))
     second = _repair_extracted_top_netlist(ext, top, groups)
     assert second["backup_action"] == "restored"
     assert netlist.read_text(encoding="utf-8") == first_text
+
+    # A genuinely new extraction is newer than the pristine backup and must
+    # replace it before the repair is applied again.
+    pristine_new = (
+        f".subckt {top} A40_VSS B18_VSS NEW_PORT\n"
+        "R0 A40_VSS B18_VSS 0.000000\n"
+        f".ends {top}\n"
+    )
+    netlist.write_text(pristine_new, encoding="utf-8")
+    future = (ext / f"{top}.org.layout.spice").stat().st_mtime_ns + 1_000_000
+    os.utime(extraction, ns=(future, future))
+    third = _repair_extracted_top_netlist(ext, top, groups)
+    assert third["backup_action"] == "backed_up"
+    assert "NEW_PORT" in (ext / f"{top}.org.layout.spice").read_text(encoding="utf-8")
 
 
 def test_run_lvs_extracts_repairs_then_compares_without_extraction(tmp_path: Path, monkeypatch):

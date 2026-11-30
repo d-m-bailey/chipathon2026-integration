@@ -1095,9 +1095,10 @@ reported for `TOP_LAYOUT`, repair `<TOP_LAYOUT>.layout.spice` by adding ports
 dropped by extraction and zero-ohm resistors connecting those ports to an
 existing port in the same group. Insert resistors immediately before the top
 `.ends` and never merge distinct groups. Maintain
-`<TOP_LAYOUT>.org.layout.spice` reentrantly: back up when the layout SPICE file
-is newer than `<TOP_LAYOUT>.ext`, otherwise restore from the backup. Run Netgen
-afterward using `run_full_lvs --noextract`.
+`<TOP_LAYOUT>.org.layout.spice` reentrantly: create it when missing; replace it
+when `<TOP_LAYOUT>.ext` is newer than the backup, indicating a new extraction;
+otherwise restore the layout SPICE file from the backup before repair. Run
+Netgen afterward using `run_full_lvs --noextract`.
 
 When saving downloaded metadata such as info.yaml, stale files should not silently be reused.
 

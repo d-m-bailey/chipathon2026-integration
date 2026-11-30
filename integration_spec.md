@@ -1168,10 +1168,12 @@ comparison separately. It first invokes
 `$LVS_ROOT/check_extraction $WORK_ROOT/ext`.
 
 Parse the merge-short report for `<TOP_LAYOUT>` into separate short groups.
-Before editing `$EXT_DIR/<TOP_LAYOUT>.layout.spice`, compare it with
-`$EXT_DIR/<TOP_LAYOUT>.ext`. If the layout SPICE file is newer, copy it to
-`$EXT_DIR/<TOP_LAYOUT>.org.layout.spice`; otherwise restore the layout SPICE
-file from that backup. For each reported group, add every dropped port to the
+Before editing `$EXT_DIR/<TOP_LAYOUT>.layout.spice`, inspect
+`$EXT_DIR/<TOP_LAYOUT>.org.layout.spice`. If the backup is missing, create it
+from the current layout SPICE file. If `<TOP_LAYOUT>.ext` is newer than the
+backup, a new extraction occurred, so replace the backup with the fresh layout
+SPICE file. Otherwise restore the layout SPICE file from the backup before
+repairing it. For each reported group, add every dropped port to the
 top `.subckt` port list and insert a uniquely named zero-ohm resistor from each
 added port to an existing port in the same group immediately before the top
 `.ends`. Never join separate report groups.

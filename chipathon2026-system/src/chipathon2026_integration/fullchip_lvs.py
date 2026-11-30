@@ -834,14 +834,17 @@ def _repair_extracted_top_netlist(
         if not required.is_file():
             raise ConfigError(f"missing extracted LVS file: {required}")
 
-    if netlist.stat().st_mtime_ns > extraction.stat().st_mtime_ns:
+    # A missing backup means this is the first repair. If extraction is newer
+    # than an existing backup, run_extract produced a fresh netlist and the
+    # pristine backup must be replaced. Otherwise this is a repeated repair:
+    # restore the pristine netlist before applying the edits again.
+    if (
+        not original.is_file()
+        or extraction.stat().st_mtime_ns > original.stat().st_mtime_ns
+    ):
         shutil.copy2(netlist, original)
         action = "backed_up"
     else:
-        if not original.is_file():
-            raise ConfigError(
-                f"cannot restore reentrant extracted netlist; backup is missing: {original}"
-            )
         shutil.copy2(original, netlist)
         action = "restored"
 
