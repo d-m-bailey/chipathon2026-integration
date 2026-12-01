@@ -261,6 +261,9 @@ make -f chipathon2026-system/Makefile.lvs run-lvs \
   CHIP_CONFIG=integration.yaml FORCE_EXTRACTION=1
 ```
 
+Every LVS run removes `$WORK_ROOT/layout.cells` before extraction selection,
+forcing the hierarchy list to be regenerated from the current layout.
+
 `chipathon-build-project-defs` reads the integration YAML and generates the
 canonical project DEFs for every listed team. It uses each downloaded project's
 configured GDS, measures its physical-content bounding box (non-tap/non-fill

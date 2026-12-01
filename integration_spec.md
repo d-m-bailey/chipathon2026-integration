@@ -1177,6 +1177,9 @@ with `LAYOUT_FILE`. When the netlist is older, extract by default but allow
 or the same age as the layout, reuse it by default but allow
 `--force-extraction`, printing a forced-extraction warning. The switches are
 mutually exclusive. Then invoke `$LVS_ROOT/check_extraction $WORK_ROOT/ext`.
+Before making this extraction decision, delete `$WORK_ROOT/layout.cells` if it
+exists. This forces `run_extract` or `run_full_lvs --noextract` to regenerate
+the layout hierarchy list rather than accepting stale integration data.
 
 Parse the merge-short report for `<TOP_LAYOUT>` into separate short groups.
 Before editing `$EXT_DIR/<TOP_LAYOUT>.layout.spice`, inspect

@@ -992,6 +992,10 @@ def run_lvs(config: Path, lvs_root: Path, work_root: Path, log_root: Path, signo
     )
     if preflight.returncode:
         raise ConfigError(f"LVS environment preflight failed: {preflight.stderr.strip()}")
+    layout_cells = work_root / "layout.cells"
+    if layout_cells.exists():
+        layout_cells.unlink()
+        print(f"Removed stale hierarchy list: {layout_cells}")
     config_data = load_lvs_config(config)
     top_layout = config_data.get("TOP_LAYOUT")
     if not isinstance(top_layout, str) or not top_layout:

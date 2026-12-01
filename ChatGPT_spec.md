@@ -1108,6 +1108,9 @@ existing port in the same group. Insert resistors immediately before the top
 when `<TOP_LAYOUT>.ext` is newer than the backup, indicating a new extraction;
 otherwise restore the layout SPICE file from the backup before repair. Run
 Netgen afterward using `run_full_lvs --noextract`.
+At the start of every top-level LVS run, delete `$WORK_ROOT/layout.cells` when
+present so the extra_be_checks hierarchy flow regenerates it from the current
+integrated layout.
 
 When saving downloaded metadata such as info.yaml, stale files should not silently be reused.
 

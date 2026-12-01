@@ -85,6 +85,8 @@ def test_run_lvs_extracts_repairs_then_compares_without_extraction(tmp_path: Pat
     )
     lvs_root = tmp_path / "extra_be_checks"
     work = tmp_path / "work"
+    work.mkdir()
+    (work / "layout.cells").write_text("stale_cell\n", encoding="utf-8")
     calls = []
 
     class Result:
@@ -118,6 +120,7 @@ def test_run_lvs_extracts_repairs_then_compares_without_extraction(tmp_path: Pat
     )
 
     assert status == 0
+    assert not (work / "layout.cells").exists()
     commands = [command for command, _env in calls]
     assert [Path(command[0]).name for command in commands] == [
         "set_lvs_env.py", "run_extract", "check_extraction", "run_full_lvs",
