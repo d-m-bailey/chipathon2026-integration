@@ -33,6 +33,7 @@ PAD_MARKER_DATATYPE ?= 0
 PROJECT_OUTLINE_LAYER ?= 0
 PROJECT_OUTLINE_DATATYPE ?= 0
 VARIANT ?=
+VARIANT_CODES := EH EV EH2 EV2 D CH CH2 CV CV2 BV BVE BH BHE A ACV ACH ACE ACE2
 STANDARD_CELL_LEF_DIR ?= $(TECH_PDK)/libs.ref/gf180mcu_fd_sc_mcu7t5v0/lef
 STANDARD_CELL_LEFS ?= $(wildcard $(STANDARD_CELL_LEF_DIR)/*.lef)
 LAYER_PROPERTIES ?= $(TECH_PDK)/libs.tech/klayout/tech/gf180mcu.lyp
@@ -68,7 +69,7 @@ help:
 	@echo "Example:"
 	@echo "  make -f chipathon2026-system/Makefile.padframe A01"
 	@echo "  make -f chipathon2026-system/Makefile.padframe project-def-A01"
-	@echo "  make -f chipathon2026-system/Makefile.padframe project-def-A01/BVE"
+	@echo "  make -f chipathon2026-system/Makefile.padframe project-def-A01/A"
 	@echo
 	@echo "Overrideable paths: DATA_ROOT OUTPUT_DIR TEMPLATE PADRING TECH_PDK KLAYOUT STANDARD_CELL_LEFS LAYER_PROPERTIES"
 	@echo "Overrideable geometry: DEF_DBU PAD_MARKER_LAYER PAD_MARKER_DATATYPE PROJECT_OUTLINE_LAYER PROJECT_OUTLINE_DATATYPE"
@@ -118,15 +119,19 @@ $(DEFAULT_PADRING): $(PADRING_SOURCES)
 # properties and standard-cell LEFs, then generate every minimum-area fitting
 # canonical project DEF. The selected GDS filename comes from LAYOUT_FILE in
 # DATA_ROOT/<project-id>/info.yaml and its repository-relative lvs_config.json.
-# A variant-qualified BVE target is an alias for the normal project target with
-# automatic selection replaced by the requested fitting variant.
-project-def-%/BVE:
-	$(MAKE) -f $(abspath $(lastword $(MAKEFILE_LIST))) project-def-$* \
+# Variant-qualified targets are aliases for the normal project target with
+# automatic selection replaced by the requested variant.
+define PROJECT_DEF_VARIANT_TARGET
+project-def-%/$(1):
+	$$(MAKE) -f $(abspath $(lastword $(MAKEFILE_LIST))) project-def-$$* \
 		DATA_ROOT=$(DATA_ROOT) OUTPUT_DIR=$(OUTPUT_DIR) TEMPLATE=$(TEMPLATE) \
 		PADRING=$(PADRING) PDK_ROOT=$(PDK_ROOT) PDK=$(PDK) TECH_PDK=$(TECH_PDK) \
 		KLAYOUT=$(KLAYOUT) DEF_DBU=$(DEF_DBU) \
 		PROJECT_OUTLINE_LAYER=$(PROJECT_OUTLINE_LAYER) \
-		PROJECT_OUTLINE_DATATYPE=$(PROJECT_OUTLINE_DATATYPE) VARIANT=BVE
+		PROJECT_OUTLINE_DATATYPE=$(PROJECT_OUTLINE_DATATYPE) VARIANT=$(1)
+endef
+
+$(foreach variant,$(VARIANT_CODES),$(eval $(call PROJECT_DEF_VARIANT_TARGET,$(variant))))
 
 project-def-%: $(DATA_ROOT)/%/info.yaml $(TEMPLATE) $(PADRING)
 	@mkdir -p $(OUTPUT_DIR)/$*/project_defs

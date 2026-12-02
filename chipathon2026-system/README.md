@@ -282,10 +282,11 @@ Forced selection ignores the measured project size but still rejects a variant
 with insufficient participant pin sites:
 
 ```bash
-make -f chipathon2026-system/Makefile.padframe project-def-A68/BVE
+make -f chipathon2026-system/Makefile.padframe project-def-A68/A
 ```
 
-The equivalent general override is `project-def-A68 VARIANT=BVE`.
+The equivalent variable override is `project-def-A68 VARIANT=A`.
+Slash-qualified targets support every block variant defined by the system.
 
 `DATA_ROOT`, `INTEGRATED_ROOT`, `LVS_OUTPUT_ROOT`, and `LVS_ROOT`
 are overrideable. `DATA_ROOT` defaults to `data`; each participant's info,
