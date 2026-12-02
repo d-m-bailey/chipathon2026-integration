@@ -577,9 +577,12 @@ def _verilog_ports(text: str, module: str) -> list[str] | None:
 def _spice_ports(text: str, subckt: str) -> list[str] | None:
     lines = text.splitlines()
     for index, line in enumerate(lines):
-        match = re.match(rf"(?i)^\s*\.subckt\s+{re.escape(subckt)}\s*(.*)$", line)
+        match = re.match(
+            rf"(?i)^\s*\.subckt\s+{re.escape(subckt)}(?:\s+(.*))?\s*$",
+            line,
+        )
         if match:
-            value = match.group(1)
+            value = match.group(1) or ""
             while index + 1 < len(lines) and lines[index + 1].lstrip().startswith("+"):
                 index += 1
                 value += " " + lines[index].lstrip()[1:]

@@ -9,6 +9,7 @@ from chipathon2026_integration.fullchip_lvs import (
     RepositoryFileNotFound,
     _repair_extracted_top_netlist,
     _recreate_data_root,
+    _spice_ports,
     _top_merge_short_groups,
     download_projects,
     generate_lvs_configs,
@@ -22,6 +23,17 @@ from chipathon2026_integration.fullchip_lvs_cli import (
     _print_download_summary,
 )
 from chipathon2026_integration.virtual_def import BLOCK_VARIANTS
+
+
+def test_spice_top_match_does_not_accept_prefixed_macro_names():
+    text = (
+        ".subckt E03_macro A B\n"
+        ".ends E03_macro\n"
+        ".subckt E03 VSS VDD\n"
+        ".ends E03\n"
+    )
+
+    assert _spice_ports(text, "E03") == ["VSS", "VDD"]
 
 
 def test_repairs_missing_extracted_top_ports_reentrantly(tmp_path: Path):

@@ -1094,7 +1094,9 @@ top names already agree.
 
 Generated wrapper names, wrapped source names, source file, language, and port
 mapping are recorded in the LVS manifest.  Failure to find exactly one source
-definition for the expected project top is an error.
+definition for the expected project top is an error. Match the complete
+Verilog module or SPICE subcircuit identifier; a subordinate name beginning
+with the top name, such as `E03_macro` for top `E03`, is not a top definition.
 
 ### 19.7 Cross-project source-name validation
 
