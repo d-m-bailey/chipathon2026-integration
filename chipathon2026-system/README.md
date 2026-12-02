@@ -276,6 +276,17 @@ can be overridden
 with `--output-dir`, `--base-chip`, `--template`, `--padring`, `--pdk-root`,
 `--pdk`, `--tech-pdk`, and `--klayout`.
 
+For a single project, a variant-qualified Make target generates only that
+variant while leaving the unqualified automatic-selection target unchanged.
+Forced selection ignores the measured project size but still rejects a variant
+with insufficient participant pin sites:
+
+```bash
+make -f chipathon2026-system/Makefile.padframe project-def-A68/BVE
+```
+
+The equivalent general override is `project-def-A68 VARIANT=BVE`.
+
 `DATA_ROOT`, `INTEGRATED_ROOT`, `LVS_OUTPUT_ROOT`, and `LVS_ROOT`
 are overrideable. `DATA_ROOT` defaults to `data`; each participant's info,
 original LVS configuration, GDS, and netlists retain their repository-relative

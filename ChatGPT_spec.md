@@ -902,6 +902,13 @@ When the minimum-area selection includes BVE or BHE, also generate A if A
 passes the same size, pin-capacity, and endpoint checks. Add it once, in
 addition to any fitting C-family alternatives.
 
+The single-project Make flow accepts `project-def-<PROJECT>/BVE` to request
+the BVE variant without changing the unqualified automatic selection target.
+In particular, `project-def-A68/BVE` generates only BVE for A68. A forced Make
+variant ignores physical-size eligibility but must still have enough participant
+pin sites. `project-def-<PROJECT> VARIANT=<VARIANT>` is the general override
+form for other variants.
+
 Use the measured physical bounding-box width and height, converted to microns
 using the GDS layout DBU, together with the participant pin count from
 info.yaml to select every minimum-area fitting variant before its

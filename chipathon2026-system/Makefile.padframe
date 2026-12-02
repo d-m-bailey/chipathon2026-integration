@@ -32,6 +32,7 @@ PAD_MARKER_LAYER ?= 37
 PAD_MARKER_DATATYPE ?= 0
 PROJECT_OUTLINE_LAYER ?= 0
 PROJECT_OUTLINE_DATATYPE ?= 0
+VARIANT ?=
 STANDARD_CELL_LEF_DIR ?= $(TECH_PDK)/libs.ref/gf180mcu_fd_sc_mcu7t5v0/lef
 STANDARD_CELL_LEFS ?= $(wildcard $(STANDARD_CELL_LEF_DIR)/*.lef)
 LAYER_PROPERTIES ?= $(TECH_PDK)/libs.tech/klayout/tech/gf180mcu.lyp
@@ -67,9 +68,11 @@ help:
 	@echo "Example:"
 	@echo "  make -f chipathon2026-system/Makefile.padframe A01"
 	@echo "  make -f chipathon2026-system/Makefile.padframe project-def-A01"
+	@echo "  make -f chipathon2026-system/Makefile.padframe project-def-A01/BVE"
 	@echo
 	@echo "Overrideable paths: DATA_ROOT OUTPUT_DIR TEMPLATE PADRING TECH_PDK KLAYOUT STANDARD_CELL_LEFS LAYER_PROPERTIES"
 	@echo "Overrideable geometry: DEF_DBU PAD_MARKER_LAYER PAD_MARKER_DATATYPE PROJECT_OUTLINE_LAYER PROJECT_OUTLINE_DATATYPE"
+	@echo "Overrideable project DEF variant: VARIANT (for example VARIANT=BVE)"
 
 $(DEFAULT_PADRING): $(PADRING_SOURCES)
 	cmake -S $(PADRING_SOURCE_DIR) -B $(PADRING_BUILD_DIR)
@@ -115,6 +118,16 @@ $(DEFAULT_PADRING): $(PADRING_SOURCES)
 # properties and standard-cell LEFs, then generate every minimum-area fitting
 # canonical project DEF. The selected GDS filename comes from LAYOUT_FILE in
 # DATA_ROOT/<project-id>/info.yaml and its repository-relative lvs_config.json.
+# A variant-qualified BVE target is an alias for the normal project target with
+# automatic selection replaced by the requested fitting variant.
+project-def-%/BVE:
+	$(MAKE) -f $(abspath $(lastword $(MAKEFILE_LIST))) project-def-$* \
+		DATA_ROOT=$(DATA_ROOT) OUTPUT_DIR=$(OUTPUT_DIR) TEMPLATE=$(TEMPLATE) \
+		PADRING=$(PADRING) PDK_ROOT=$(PDK_ROOT) PDK=$(PDK) TECH_PDK=$(TECH_PDK) \
+		KLAYOUT=$(KLAYOUT) DEF_DBU=$(DEF_DBU) \
+		PROJECT_OUTLINE_LAYER=$(PROJECT_OUTLINE_LAYER) \
+		PROJECT_OUTLINE_DATATYPE=$(PROJECT_OUTLINE_DATATYPE) VARIANT=BVE
+
 project-def-%: $(DATA_ROOT)/%/info.yaml $(TEMPLATE) $(PADRING)
 	@mkdir -p $(OUTPUT_DIR)/$*/project_defs
 	$(INTEGRATE) resolve-project-gds \
@@ -135,4 +148,4 @@ project-def-%: $(DATA_ROOT)/%/info.yaml $(TEMPLATE) $(PADRING)
 		--padring $(PADRING) \
 		--tech-pdk $(TECH_PDK) \
 		--output-dir $(OUTPUT_DIR)/$*/project_defs \
-		--def-dbu $(DEF_DBU)
+		--def-dbu $(DEF_DBU) $(if $(VARIANT),--variant $(VARIANT),)

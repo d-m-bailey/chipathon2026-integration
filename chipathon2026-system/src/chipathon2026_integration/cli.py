@@ -102,6 +102,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--tech-pdk", type=Path, required=True)
     s.add_argument("--output-dir", type=Path, required=True)
     s.add_argument("--def-dbu", type=float, default=0.005)
+    s.add_argument("--variant", choices=tuple(BLOCK_VARIANTS), help="build only this fitting block variant")
     s.add_argument("--routing-layer", action="append", dest="routing_layers")
 
     s = sub.add_parser("show-config", help="show source-of-truth semantic constants")
@@ -302,15 +303,24 @@ def main(argv: list[str] | None = None) -> int:
                 if isinstance(prboundary, list) and len(prboundary) == 4
                 else (None, None)
             )
-            variants = select_block_variants(
-                project_width=project_width,
-                project_height=project_height,
-                pin_count=len(pins),
-                io_types=(str(pin.get("io_type")) for pin in pins),
-                block_type=size_data.get("block_type", "unknown"),
-                prboundary_width=prboundary_size[0],
-                prboundary_height=prboundary_size[1],
-            )
+            if args.variant:
+                selected = BLOCK_VARIANTS[args.variant]
+                if len(selected.slots) < len(pins):
+                    raise IntegrationError(
+                        f"variant {selected.code} has only {len(selected.slots)} participant "
+                        f"pin sites for {len(pins)} pins"
+                    )
+                variants = (selected,)
+            else:
+                variants = select_block_variants(
+                    project_width=project_width,
+                    project_height=project_height,
+                    pin_count=len(pins),
+                    io_types=(str(pin.get("io_type")) for pin in pins),
+                    block_type=size_data.get("block_type", "unknown"),
+                    prboundary_width=prboundary_size[0],
+                    prboundary_height=prboundary_size[1],
+                )
             layers = tuple(args.routing_layers or GF180_ROUTING_LAYERS)
             lef_paths = required_lef_paths(args.tech_pdk)
             args.output_dir.mkdir(parents=True, exist_ok=True)
