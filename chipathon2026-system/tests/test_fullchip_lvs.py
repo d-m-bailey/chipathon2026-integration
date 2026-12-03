@@ -7,6 +7,7 @@ import pytest
 from chipathon2026_integration.errors import ConfigError
 from chipathon2026_integration.fullchip_lvs import (
     RepositoryFileNotFound,
+    RepositoryRevision,
     _repair_extracted_top_netlist,
     _recreate_data_root,
     _spice_ports,
@@ -16,6 +17,7 @@ from chipathon2026_integration.fullchip_lvs import (
     load_repo_list,
     relative_includes,
     resolve_default_branch,
+    resolve_repo_revision,
     run_lvs,
 )
 from chipathon2026_integration.fullchip_lvs_cli import (
@@ -275,6 +277,29 @@ def test_default_branch_uses_git_symbolic_head(monkeypatch):
     assert resolve_default_branch("owner/repo") == "trunk"
 
 
+def test_repo_revision_uses_git_metadata_without_hosting_api(monkeypatch):
+    revision = "a" * 40
+
+    class Result:
+        def __init__(self, stdout=""):
+            self.stdout = stdout
+
+    def fake_run(command, **_kwargs):
+        if "rev-parse" in command:
+            return Result(revision + "\n")
+        if "show" in command:
+            return Result("2026-12-03T14:15:16-05:00\n")
+        return Result()
+
+    monkeypatch.setattr(
+        "chipathon2026_integration.fullchip_lvs.subprocess.run", fake_run
+    )
+    resolved = resolve_repo_revision("owner/repo", "main")
+
+    assert resolved == revision
+    assert resolved.commit_date == "2026-12-03T14:15:16-05:00"
+
+
 def test_download_summary_lists_failures_and_elapsed_time(capsys, tmp_path: Path):
     manifest = {
         "projects": [{"team": "A01"}],
@@ -471,7 +496,9 @@ def test_failed_project_preserves_partial_tree_and_export_document(
     )
     monkeypatch.setattr(
         "chipathon2026_integration.fullchip_lvs.resolve_repo_revision",
-        lambda _repo, _ref: "d" * 40,
+        lambda _repo, _ref: RepositoryRevision(
+            "d" * 40, "2026-12-03T14:15:16-05:00"
+        ),
     )
 
     manifest = download_projects(
@@ -485,6 +512,7 @@ def test_failed_project_preserves_partial_tree_and_export_document(
     report = tmp_path / "download.report"
     write_download_report(report, manifest)
     text = report.read_text()
+    assert "A01: owner/a01; main commit: 2026-12-03T14:15:16-05:00" in text
     assert "  info.yaml: info.yaml: " in text
     assert "  lvs_config: NOT FOUND: missing.json" in text
     if missing_export:

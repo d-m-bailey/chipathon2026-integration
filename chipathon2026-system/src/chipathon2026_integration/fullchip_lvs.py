@@ -9,6 +9,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import uuid
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -42,6 +43,17 @@ VARIABLE_RE = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-
 class Repository:
     team: str
     name: str
+
+
+class RepositoryRevision(str):
+    """A resolved Git revision carrying its committer timestamp."""
+
+    commit_date: str
+
+    def __new__(cls, revision: str, commit_date: str):
+        value = str.__new__(cls, revision)
+        value.commit_date = commit_date
+        return value
 
 
 def _as_list(value: Any, key: str) -> list[str]:
@@ -181,14 +193,33 @@ def get_repo_file(session: requests.Session, repo: str, ref: str, path: str) -> 
 
 
 def resolve_repo_revision(repo: str, ref: str) -> str:
-    result = subprocess.run(
-        ["git", "ls-remote", f"https://github.com/{repo}.git", f"refs/heads/{ref}"],
-        text=True, check=True, capture_output=True,
-    )
-    fields = result.stdout.split()
-    if len(fields) != 2 or not re.fullmatch(r"[0-9a-fA-F]{40}", fields[0]):
-        raise ConfigError(f"cannot resolve repository revision for {repo}@{ref}")
-    return fields[0].lower()
+    # Git's ls-remote protocol exposes the branch-tip SHA but not its commit
+    # timestamp. Fetch only the tip commit metadata into a temporary repository
+    # so both values can be obtained without using a hosting-service API.
+    with tempfile.TemporaryDirectory(prefix="chipathon-revision-") as temporary:
+        subprocess.run(
+            ["git", "init", "--quiet", temporary],
+            text=True, check=True, capture_output=True,
+        )
+        subprocess.run(
+            [
+                "git", "-C", temporary, "fetch", "--quiet", "--depth=1",
+                "--filter=tree:0", "--no-tags", f"https://github.com/{repo}.git",
+                f"refs/heads/{ref}",
+            ],
+            text=True, check=True, capture_output=True,
+        )
+        revision = subprocess.run(
+            ["git", "-C", temporary, "rev-parse", "FETCH_HEAD"],
+            text=True, check=True, capture_output=True,
+        ).stdout.strip().lower()
+        commit_date = subprocess.run(
+            ["git", "-C", temporary, "show", "-s", "--format=%cI", "FETCH_HEAD"],
+            text=True, check=True, capture_output=True,
+        ).stdout.strip()
+    if not re.fullmatch(r"[0-9a-f]{40}", revision) or not commit_date:
+        raise ConfigError(f"cannot resolve repository revision metadata for {repo}@{ref}")
+    return RepositoryRevision(revision, commit_date)
 
 
 def resolve_default_branch(repo: str) -> str:
@@ -283,7 +314,11 @@ def _download_project(
         if branch == "main":
             raise
         get_repo_file(session, repo.name, branch, "info.yaml")
-    revision = resolve_repo_revision(repo.name, branch)
+    resolved_revision = resolve_repo_revision(repo.name, branch)
+    revision = str(resolved_revision)
+    commit_date = getattr(resolved_revision, "commit_date", "unknown")
+    report_fields["ref"] = branch
+    report_fields["commit_date"] = commit_date
 
     print(f"[{repo.team}] downloading {repo.name}@{revision}:info.yaml -> {team_root / 'info.yaml'}", flush=True)
     info_data = get_repo_file(session, repo.name, revision, "info.yaml")
@@ -432,7 +467,7 @@ def _download_project(
     layout_path.write_bytes(gds_data)
     return {
         "team": repo.team, "repository": repo.name, "ref": branch,
-        "revision": revision,
+        "revision": revision, "commit_date": commit_date,
         "top_layout": resolve_json_variables(config).get("TOP_LAYOUT", ""),
         "info": {"repository_path": "info.yaml",
                  "local_path": str(team_root / "info.yaml"),

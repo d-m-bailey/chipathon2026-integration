@@ -237,6 +237,10 @@ make -f chipathon2026-system/Makefile.fullchip CHIP_CONFIG=integration.yaml
 make -f chipathon2026-system/Makefile.lvs run-lvs CHIP_CONFIG=integration.yaml
 ```
 
+Each project heading in `download.report` records the date of the downloaded
+branch-tip commit. The downloader obtains this timestamp with a metadata-only
+shallow Git fetch, without using the GitHub REST or GraphQL API.
+
 The LVS runner calls `run_extract` first, checks merge shorts with
 `check_extraction`, and repairs any top-level ports Magic dropped from
 `<TOP_LAYOUT>.layout.spice`. The original extracted netlist is maintained as

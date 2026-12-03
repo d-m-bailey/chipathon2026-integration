@@ -1206,6 +1206,7 @@ Outputs include:
 - the generated sourceable LVS environment file;
 - any generated project-top wrappers;
 - a download/configuration manifest containing repositories, branch/revision,
+  the branch-tip commit date obtained through Git without a hosting API,
   remote paths, local paths, sizes, and hashes;
 - the exact effective command and environment roots;
 - extraction and Netgen logs;

@@ -48,9 +48,12 @@ def write_download_report(path: Path, manifest: dict) -> None:
         if "error" in project:
             project_root = Path(project.get("failed_path") or data_root / f"{team}_failed").resolve()
             fields = project.get("report_fields", {})
+            branch = fields.get("ref", "main")
+            commit_date = fields.get("commit_date", "unknown")
             info = project.get("info")
             lines.extend([
-                f'{project["team"]}: {single_line(project["repository"])}',
+                f'{project["team"]}: {single_line(project["repository"])}; '
+                f'{single_line(branch)} commit: {single_line(commit_date)}',
                 f'  info.yaml: {file_field(info["local_path"]) if info else "none"}',
                 f'  lvs_config: {file_field(fields.get("lvs_config", "unknown"))}',
                 f'  export_control: {file_field(fields.get("export_control", "unknown"))}',
@@ -58,8 +61,11 @@ def write_download_report(path: Path, manifest: dict) -> None:
             ])
             continue
         export = project.get("export_control")
+        branch = project.get("ref", "main")
+        commit_date = project.get("commit_date", "unknown")
         lines.extend([
-            f'{project["team"]}: {single_line(project["repository"])}',
+            f'{project["team"]}: {single_line(project["repository"])}; '
+            f'{single_line(branch)} commit: {single_line(commit_date)}',
             f'  info.yaml: {file_field(project["info"]["local_path"])}',
             f'  lvs_config: {file_field(project["lvs_config"]["local_path"])}',
             f'  export_control: {file_field(export["local_path"]) if export else single_line(project.get("export_control_status", "none"))}',
