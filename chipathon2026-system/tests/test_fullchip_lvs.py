@@ -279,15 +279,18 @@ def test_normalizes_only_legacy_io_secondary_5p0_resistors():
         ".ends unrelated\n"
     )
 
-    normalized, changes = _normalize_io_secondary_5p0(source)
+    normalized, changes, subckts = _normalize_io_secondary_5p0(source)
 
     assert changes == 2
+    assert subckts == ["secondary_esd"]
     assert "XR1 to_gate ASIG5V VDD ppolyf_u r_width=40e-6 r_length=10e-6 m=1" in normalized
     assert "XR2 a b BULK ppolyf_u r_width=2u r_length=3u" in normalized
     assert "R1 a b VSS ppolyf_u W=1u L=2u" in normalized
 
 
-def test_lvs_config_uses_generated_normalized_secondary_io_source(tmp_path: Path):
+def test_lvs_config_uses_generated_normalized_secondary_io_source(
+    tmp_path: Path, capsys,
+):
     integration, data, integrated, output, lvs_root = _write_inputs(tmp_path)
     source = data / "A01/spice/io.spice"
     source.parent.mkdir()
@@ -313,8 +316,14 @@ def test_lvs_config_uses_generated_normalized_secondary_io_source(tmp_path: Path
     generated = output / "sources/A01/spice/io.spice"
     assert "XR1 to_gate ASIG5V VDD ppolyf_u r_width=40e-6 r_length=10e-6 m=1" in generated.read_text()
     assert manifest["source_transformations"][0]["instances_changed"] == 1
+    assert manifest["source_transformations"][0]["subcircuits_updated"] == [
+        "secondary_esd"
+    ]
     assert str(source.resolve()) in manifest["hashes"]
     assert str(generated.resolve()) in manifest["hashes"]
+    output_text = capsys.readouterr().out
+    assert f"updated secondary ESD subcircuit secondary_esd in {source}" in output_text
+    assert f"-> {generated}" in output_text
 
 
 def test_default_branch_uses_git_symbolic_head(monkeypatch):

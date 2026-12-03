@@ -1077,7 +1077,8 @@ that terminal is exactly `VSS` (case-insensitive). Preserve all other terminals,
 parameters, and subcircuits. Do not modify downloaded data. Write a generated
 source copy below `LVS_BUILD_ROOT/sources/<TEAM>`, make the derived project
 configuration reference that copy, and record source/generated hashes and the
-replacement count in the chip LVS manifest.
+replacement count in the chip LVS manifest. Print one progress message for each
+updated secondary-ESD subcircuit, including its source and generated file paths.
 
 The top-level `LVS_NOFLATTEN` list shall contain the final integrated top-cell
 name of every project, in integration-project order. Use the renamed wrapper

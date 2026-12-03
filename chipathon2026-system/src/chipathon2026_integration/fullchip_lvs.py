@@ -625,11 +625,13 @@ def _spice_ports(text: str, subckt: str) -> list[str] | None:
     return None
 
 
-def _normalize_io_secondary_5p0(text: str) -> tuple[str, int]:
+def _normalize_io_secondary_5p0(text: str) -> tuple[str, int, list[str]]:
     """Convert legacy Xschem ppolyf_u syntax in io_secondary_5p0 only."""
     output: list[str] = []
     in_target = False
+    target_name = ""
     changes = 0
+    updated_subckts: list[str] = []
     instance = re.compile(
         r"^(\s*)(R\S*)\s+(\S+)\s+(\S+)\s+(\S+)\s+(ppolyf_u)\s+(.+?)(\s*)$",
         re.IGNORECASE,
@@ -639,7 +641,8 @@ def _normalize_io_secondary_5p0(text: str) -> tuple[str, int]:
         ending = line[len(body):]
         start = re.match(r"^\s*\.subckt\s+(\S+)", body, re.IGNORECASE)
         if start:
-            subckt = start.group(1).casefold()
+            target_name = start.group(1)
+            subckt = target_name.casefold()
             in_target = (
                 subckt == "secondary_esd"
                 or subckt.endswith("io_secondary_5p0")
@@ -669,24 +672,33 @@ def _normalize_io_secondary_5p0(text: str) -> tuple[str, int]:
                         f"{parameters}{match.group(8)}"
                     )
                     changes += 1
+                    if target_name not in updated_subckts:
+                        updated_subckts.append(target_name)
         output.append(body + ending)
-    return "".join(output), changes
+    return "".join(output), changes, updated_subckts
 
 
 def _prepare_lvs_source(
     source: Path, destination: Path,
 ) -> tuple[Path, dict[str, Any] | None]:
     original = source.read_text(encoding="utf-8", errors="replace")
-    normalized, changes = _normalize_io_secondary_5p0(original)
+    normalized, changes, updated_subckts = _normalize_io_secondary_5p0(original)
     if not changes:
         return source, None
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(normalized, encoding="utf-8")
+    for subckt in updated_subckts:
+        print(
+            f"[LVS] updated secondary ESD subcircuit {subckt} in "
+            f"{source} -> {destination}",
+            flush=True,
+        )
     return destination, {
         "kind": "io_secondary_5p0_legacy_ppolyf_u",
         "source": str(source.resolve()),
         "generated": str(destination.resolve()),
         "instances_changed": changes,
+        "subcircuits_updated": updated_subckts,
         "source_sha256": file_sha256(source),
         "generated_sha256": file_sha256(destination),
     }

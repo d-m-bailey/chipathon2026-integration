@@ -274,6 +274,8 @@ normalized in generated source copies: the `R` instance
 name receives an `X` prefix, `W`/`L` become `r_width`/`r_length`, and a third
 terminal of `VSS` becomes `VDD`. Downloaded sources remain unchanged, and the
 LVS manifest records each generated copy and its hashes.
+The integration output identifies every updated secondary-ESD subcircuit and
+shows its original and generated file paths.
 
 `chipathon-build-project-defs` reads the integration YAML and generates the
 canonical project DEFs for every listed team. It uses each downloaded project's
