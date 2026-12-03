@@ -1067,6 +1067,18 @@ and chip-level wrappers.  The emitted configuration must contain no unresolved
 project-root variables and every referenced local file must exist before LVS
 is started.
 
+Before LVS, normalize legacy Xschem resistor syntax only within the SPICE
+subcircuit generated from `io_secondary_5p0.sch`; accepted generated subcircuit
+names are exactly `secondary_esd` or a name ending in `io_secondary_5p0`. For an old-format
+`ppolyf_u` instance whose name starts with `R` and which has both `W` and `L`
+parameters: prefix the instance name with `X`, rename `W` to `r_width`, rename
+`L` to `r_length`, and change the third terminal from `VSS` to `VDD` only when
+that terminal is exactly `VSS` (case-insensitive). Preserve all other terminals,
+parameters, and subcircuits. Do not modify downloaded data. Write a generated
+source copy below `LVS_BUILD_ROOT/sources/<TEAM>`, make the derived project
+configuration reference that copy, and record source/generated hashes and the
+replacement count in the chip LVS manifest.
+
 The top-level `LVS_NOFLATTEN` list shall contain the final integrated top-cell
 name of every project, in integration-project order. Use the renamed wrapper
 top when integration has prefixed a source top with its team code.

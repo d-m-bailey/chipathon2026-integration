@@ -625,6 +625,73 @@ def _spice_ports(text: str, subckt: str) -> list[str] | None:
     return None
 
 
+def _normalize_io_secondary_5p0(text: str) -> tuple[str, int]:
+    """Convert legacy Xschem ppolyf_u syntax in io_secondary_5p0 only."""
+    output: list[str] = []
+    in_target = False
+    changes = 0
+    instance = re.compile(
+        r"^(\s*)(R\S*)\s+(\S+)\s+(\S+)\s+(\S+)\s+(ppolyf_u)\s+(.+?)(\s*)$",
+        re.IGNORECASE,
+    )
+    for line in text.splitlines(keepends=True):
+        body = line.rstrip("\r\n")
+        ending = line[len(body):]
+        start = re.match(r"^\s*\.subckt\s+(\S+)", body, re.IGNORECASE)
+        if start:
+            subckt = start.group(1).casefold()
+            in_target = (
+                subckt == "secondary_esd"
+                or subckt.endswith("io_secondary_5p0")
+            )
+        elif re.match(r"^\s*\.ends(?:\s|$)", body, re.IGNORECASE):
+            in_target = False
+        if in_target:
+            match = instance.match(body)
+            if match:
+                parameters = match.group(7)
+                has_width = re.search(r"(?i)(?<![\w])W\s*=", parameters)
+                has_length = re.search(r"(?i)(?<![\w])L\s*=", parameters)
+                if has_width and has_length:
+                    parameters = re.sub(
+                        r"(?i)(?<![\w])W(?=\s*=)", "r_width", parameters
+                    )
+                    parameters = re.sub(
+                        r"(?i)(?<![\w])L(?=\s*=)", "r_length", parameters
+                    )
+                    third_terminal = (
+                        "VDD" if match.group(5).casefold() == "vss"
+                        else match.group(5)
+                    )
+                    body = (
+                        f"{match.group(1)}X{match.group(2)} {match.group(3)} "
+                        f"{match.group(4)} {third_terminal} {match.group(6)} "
+                        f"{parameters}{match.group(8)}"
+                    )
+                    changes += 1
+        output.append(body + ending)
+    return "".join(output), changes
+
+
+def _prepare_lvs_source(
+    source: Path, destination: Path,
+) -> tuple[Path, dict[str, Any] | None]:
+    original = source.read_text(encoding="utf-8", errors="replace")
+    normalized, changes = _normalize_io_secondary_5p0(original)
+    if not changes:
+        return source, None
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(normalized, encoding="utf-8")
+    return destination, {
+        "kind": "io_secondary_5p0_legacy_ppolyf_u",
+        "source": str(source.resolve()),
+        "generated": str(destination.resolve()),
+        "instances_changed": changes,
+        "source_sha256": file_sha256(source),
+        "generated_sha256": file_sha256(destination),
+    }
+
+
 def _write_wrapper(path: Path, integrated: str, source: str, source_files: Iterable[Path]) -> str:
     matches = []
     for source_file in source_files:
@@ -662,9 +729,11 @@ def generate_lvs_configs(
     placement_by_team = {item["team"].casefold(): item for item in placement.get("projects", [])}
     output_root.mkdir(parents=True, exist_ok=True)
     configs_dir, wrappers_dir = output_root / "configs", output_root / "wrappers"
+    sources_dir = output_root / "sources"
     configs_dir.mkdir(exist_ok=True)
     wrappers_dir.mkdir(exist_ok=True)
     project_configs, definitions, wrappers = [], {}, []
+    source_transformations: list[dict[str, Any]] = []
     all_spice, all_verilog = [], []
     project_top_cells: list[str] = []
     participant_sources: set[Path] = set()
@@ -699,10 +768,26 @@ def generate_lvs_configs(
                     _rewrite_source(value, original, team, team_root)
                     if key in SOURCE_KEYS else value
                 )
+                if key == "LVS_SPICE_FILES" and new_value.startswith(f"${team_upper}_ROOT/"):
+                    relative = new_value.split("/", 1)[1]
+                    original_source = team_root / relative
+                    _prepared_source, transformation = _prepare_lvs_source(
+                        original_source, sources_dir / team / relative,
+                    )
+                    participant_sources.add(original_source.resolve())
+                    if transformation is not None:
+                        source_transformations.append({"team": team, **transformation})
+                        new_value = (
+                            f"$LVS_BUILD_ROOT/sources/{team}/"
+                            f"{PurePosixPath(relative).as_posix()}"
+                        )
                 if new_value not in rewritten:
                     rewritten.append(new_value)
-                if key in SOURCE_KEYS and new_value.startswith(f"${team_upper}_ROOT/"):
-                    local_sources.append(team_root / new_value.split("/", 1)[1])
+                if key in SOURCE_KEYS:
+                    if new_value.startswith(f"${team_upper}_ROOT/"):
+                        local_sources.append(team_root / new_value.split("/", 1)[1])
+                    elif new_value.startswith("$LVS_BUILD_ROOT/"):
+                        local_sources.append(output_root / new_value.split("/", 1)[1])
             if rewritten:
                 fragment[key] = rewritten
             else:
@@ -804,6 +889,7 @@ def generate_lvs_configs(
         "schema_version": 1, "chip_name": chip.name, "top_config": str(top_config),
         "io_config": str(io_config), "project_configs": [str(path) for path in project_configs],
         "wrappers": wrappers, "standard_cell_libraries": sorted(standard_libraries),
+        "source_transformations": source_transformations,
         "source_name_conflicts": conflicts,
         "environment_file": str(env_path), "environment": environment,
         "hashes": {

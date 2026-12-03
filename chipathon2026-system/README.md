@@ -268,6 +268,13 @@ make -f chipathon2026-system/Makefile.lvs run-lvs \
 Every LVS run removes `$WORK_ROOT/layout.cells` before extraction selection,
 forcing the hierarchy list to be regenerated from the current layout.
 
+During LVS environment generation, legacy `ppolyf_u` resistor lines from
+`io_secondary_5p0.sch` (normally emitted as subcircuit `secondary_esd`) are
+normalized in generated source copies: the `R` instance
+name receives an `X` prefix, `W`/`L` become `r_width`/`r_length`, and a third
+terminal of `VSS` becomes `VDD`. Downloaded sources remain unchanged, and the
+LVS manifest records each generated copy and its hashes.
+
 `chipathon-build-project-defs` reads the integration YAML and generates the
 canonical project DEFs for every listed team. It uses each downloaded project's
 configured GDS, measures its physical-content bounding box (non-tap/non-fill

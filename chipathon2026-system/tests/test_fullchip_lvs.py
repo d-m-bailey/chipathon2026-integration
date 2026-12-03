@@ -8,6 +8,7 @@ from chipathon2026_integration.errors import ConfigError
 from chipathon2026_integration.fullchip_lvs import (
     RepositoryFileNotFound,
     RepositoryRevision,
+    _normalize_io_secondary_5p0,
     _repair_extracted_top_netlist,
     _recreate_data_root,
     _spice_ports,
@@ -265,6 +266,55 @@ def test_relative_netlist_includes_are_rejected():
         "models/local.spice", "rtl/defs.vh"
     ]
     assert relative_includes(b'.include "$PDK_ROOT/models.spice"\n`include "/abs/defs.vh"\n') == []
+
+
+def test_normalizes_only_legacy_io_secondary_5p0_resistors():
+    source = (
+        ".subckt secondary_esd VDD to_gate ASIG5V VSS\n"
+        "R1 to_gate ASIG5V VSS ppolyf_u W=40e-6 L=10e-6 m=1\n"
+        "R2 a b BULK ppolyf_u w=2u l=3u\n"
+        ".ends secondary_esd\n"
+        ".subckt unrelated a b VSS\n"
+        "R1 a b VSS ppolyf_u W=1u L=2u\n"
+        ".ends unrelated\n"
+    )
+
+    normalized, changes = _normalize_io_secondary_5p0(source)
+
+    assert changes == 2
+    assert "XR1 to_gate ASIG5V VDD ppolyf_u r_width=40e-6 r_length=10e-6 m=1" in normalized
+    assert "XR2 a b BULK ppolyf_u r_width=2u r_length=3u" in normalized
+    assert "R1 a b VSS ppolyf_u W=1u L=2u" in normalized
+
+
+def test_lvs_config_uses_generated_normalized_secondary_io_source(tmp_path: Path):
+    integration, data, integrated, output, lvs_root = _write_inputs(tmp_path)
+    source = data / "A01/spice/io.spice"
+    source.parent.mkdir()
+    source.write_text(
+        ".subckt secondary_esd VDD to_gate ASIG5V VSS\n"
+        "R1 to_gate ASIG5V VSS ppolyf_u W=40e-6 L=10e-6 m=1\n"
+        ".ends secondary_esd\n",
+        encoding="utf-8",
+    )
+    config_path = data / "A01/remote/config/lvs_config.json"
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    config["LVS_SPICE_FILES"] = ["$UPRJ_ROOT/spice/io.spice"]
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+
+    manifest = generate_lvs_configs(
+        integration, data, integrated, output, lvs_root, tmp_path / "pdks", "gf180mcuD"
+    )
+
+    fragment = json.loads((output / "configs/A01_lvs_config.json").read_text())
+    assert fragment["LVS_SPICE_FILES"] == [
+        "$LVS_BUILD_ROOT/sources/A01/spice/io.spice"
+    ]
+    generated = output / "sources/A01/spice/io.spice"
+    assert "XR1 to_gate ASIG5V VDD ppolyf_u r_width=40e-6 r_length=10e-6 m=1" in generated.read_text()
+    assert manifest["source_transformations"][0]["instances_changed"] == 1
+    assert str(source.resolve()) in manifest["hashes"]
+    assert str(generated.resolve()) in manifest["hashes"]
 
 
 def test_default_branch_uses_git_symbolic_head(monkeypatch):
