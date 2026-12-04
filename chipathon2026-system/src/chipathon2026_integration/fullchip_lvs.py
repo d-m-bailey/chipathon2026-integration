@@ -628,14 +628,13 @@ def _spice_ports(text: str, subckt: str) -> list[str] | None:
 def _normalize_legacy_lvs_devices(text: str) -> tuple[str, dict[str, Any]]:
     """Convert the supported legacy Xschem device-instance syntax."""
     output: list[str] = []
-    in_target = False
     target_name = ""
     resistor_changes = 0
     resistor_subckts: list[str] = []
     capacitor_changes = 0
     capacitor_subckts: list[str] = []
     resistor = re.compile(
-        r"^(\s*)(R\S*)\s+(\S+)\s+(\S+)\s+(\S+)\s+(ppolyf_u)\s+(.+?)(\s*)$",
+        r"^(\s*)(R\S*)\s+(\S+)\s+(\S+)\s+(\S+)\s+(ppolyf_u)(?:\s+(.+?))?(\s*)$",
         re.IGNORECASE,
     )
     capacitor = re.compile(
@@ -649,38 +648,29 @@ def _normalize_legacy_lvs_devices(text: str) -> tuple[str, dict[str, Any]]:
         end = re.match(r"^\s*\.ends(?:\s|$)", body, re.IGNORECASE)
         if start:
             target_name = start.group(1)
-            subckt = target_name.casefold()
-            in_target = (
-                subckt == "secondary_esd"
-                or subckt.endswith("io_secondary_5p0")
+        match = resistor.match(body)
+        if match:
+            parameters = match.group(7) or ""
+            parameters = re.sub(
+                r"(?i)(?<![\w])W(?=\s*=)", "r_width", parameters
             )
-        elif end:
-            in_target = False
-        if in_target:
-            match = resistor.match(body)
-            if match:
-                parameters = match.group(7)
-                has_width = re.search(r"(?i)(?<![\w])W\s*=", parameters)
-                has_length = re.search(r"(?i)(?<![\w])L\s*=", parameters)
-                if has_width and has_length:
-                    parameters = re.sub(
-                        r"(?i)(?<![\w])W(?=\s*=)", "r_width", parameters
-                    )
-                    parameters = re.sub(
-                        r"(?i)(?<![\w])L(?=\s*=)", "r_length", parameters
-                    )
-                    third_terminal = (
-                        "VDD" if match.group(5).casefold() == "vss"
-                        else match.group(5)
-                    )
-                    body = (
-                        f"{match.group(1)}X{match.group(2)} {match.group(3)} "
-                        f"{match.group(4)} {third_terminal} {match.group(6)} "
-                        f"{parameters}{match.group(8)}"
-                    )
-                    resistor_changes += 1
-                    if target_name not in resistor_subckts:
-                        resistor_subckts.append(target_name)
+            parameters = re.sub(
+                r"(?i)(?<![\w])L(?=\s*=)", "r_length", parameters
+            )
+            third_terminal = (
+                "VDD" if match.group(5).casefold() == "vss"
+                else match.group(5)
+            )
+            parameter_text = f" {parameters}" if parameters else ""
+            body = (
+                f"{match.group(1)}X{match.group(2)} {match.group(3)} "
+                f"{match.group(4)} {third_terminal} {match.group(6)}"
+                f"{parameter_text}{match.group(8)}"
+            )
+            resistor_changes += 1
+            subckt_name = target_name or "<top-level>"
+            if subckt_name not in resistor_subckts:
+                resistor_subckts.append(subckt_name)
         match = capacitor.match(body)
         if match:
             parameters = match.group(6)
@@ -706,7 +696,7 @@ def _normalize_legacy_lvs_devices(text: str) -> tuple[str, dict[str, Any]]:
         if end:
             target_name = ""
     return "".join(output), {
-        "io_secondary_5p0_ppolyf_u": {
+        "ppolyf_u": {
             "instances_changed": resistor_changes,
             "subcircuits_updated": resistor_subckts,
         },
@@ -727,9 +717,9 @@ def _prepare_lvs_source(
         return source, None
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(normalized, encoding="utf-8")
-    for subckt in updates["io_secondary_5p0_ppolyf_u"]["subcircuits_updated"]:
+    for subckt in updates["ppolyf_u"]["subcircuits_updated"]:
         print(
-            f"[LVS] updated secondary ESD subcircuit {subckt} in "
+            f"[LVS] updated ppolyf_u instances in subcircuit {subckt} in "
             f"{source} -> {destination}",
             flush=True,
         )

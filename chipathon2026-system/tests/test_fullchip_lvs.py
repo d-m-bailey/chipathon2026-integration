@@ -268,7 +268,7 @@ def test_relative_netlist_includes_are_rejected():
     assert relative_includes(b'.include "$PDK_ROOT/models.spice"\n`include "/abs/defs.vh"\n') == []
 
 
-def test_normalizes_only_legacy_io_secondary_5p0_resistors():
+def test_normalizes_legacy_ppolyf_u_resistors_in_every_subcircuit():
     source = (
         ".subckt secondary_esd VDD to_gate ASIG5V VSS\n"
         "R1 to_gate ASIG5V VSS ppolyf_u W=40e-6 L=10e-6 m=1\n"
@@ -276,18 +276,20 @@ def test_normalizes_only_legacy_io_secondary_5p0_resistors():
         ".ends secondary_esd\n"
         ".subckt unrelated a b VSS\n"
         "R1 a b VSS ppolyf_u W=1u L=2u\n"
+        "R3 a b BULK ppolyf_u m=4\n"
         ".ends unrelated\n"
     )
 
     normalized, updates = _normalize_legacy_lvs_devices(source)
 
-    assert updates["io_secondary_5p0_ppolyf_u"] == {
-        "instances_changed": 2,
-        "subcircuits_updated": ["secondary_esd"],
+    assert updates["ppolyf_u"] == {
+        "instances_changed": 4,
+        "subcircuits_updated": ["secondary_esd", "unrelated"],
     }
     assert "XR1 to_gate ASIG5V VDD ppolyf_u r_width=40e-6 r_length=10e-6 m=1" in normalized
     assert "XR2 a b BULK ppolyf_u r_width=2u r_length=3u" in normalized
-    assert "R1 a b VSS ppolyf_u W=1u L=2u" in normalized
+    assert "XR1 a b VDD ppolyf_u r_width=1u r_length=2u" in normalized
+    assert "XR3 a b BULK ppolyf_u m=4" in normalized
 
 
 def test_normalizes_legacy_cap_nmos_in_every_subcircuit():
@@ -345,14 +347,14 @@ def test_lvs_config_uses_generated_normalized_secondary_io_source(
     generated = output / "sources/A01/spice/io.spice"
     assert "XR1 to_gate ASIG5V VDD ppolyf_u r_width=40e-6 r_length=10e-6 m=1" in generated.read_text()
     assert manifest["source_transformations"][0]["instances_changed"] == 2
-    assert manifest["source_transformations"][0]["updates"]["io_secondary_5p0_ppolyf_u"] == {
+    assert manifest["source_transformations"][0]["updates"]["ppolyf_u"] == {
         "instances_changed": 1,
         "subcircuits_updated": ["secondary_esd"],
     }
     assert str(source.resolve()) in manifest["hashes"]
     assert str(generated.resolve()) in manifest["hashes"]
     output_text = capsys.readouterr().out
-    assert f"updated secondary ESD subcircuit secondary_esd in {source}" in output_text
+    assert f"updated ppolyf_u instances in subcircuit secondary_esd in {source}" in output_text
     assert f"-> {generated}" in output_text
     assert "updated cap_nmos_03v3_b instances in subcircuit decap" in output_text
 
