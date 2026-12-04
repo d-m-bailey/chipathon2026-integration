@@ -214,9 +214,11 @@ LVS runner use that chip-specific path. No shared
 Its `LVS_NOFLATTEN` list contains every project's final integrated top-cell
 name, including generated team-prefixed wrapper tops.
 Derived per-project configurations preserve all nonempty project settings,
-including unknown extension settings. They omit only the project-local
-`TOP_SOURCE`, `TOP_LAYOUT`, and `LAYOUT_FILE` selectors because the integrated
-top-level configuration supplies those values.
+including unknown extension settings and standalone `TOP_SOURCE`, `TOP_LAYOUT`,
+and `LAYOUT_FILE` selectors. Each file begins with its own `<TEAM>_ROOT`
+definition. Project-root variables are not duplicated in the chip-level
+configuration or generated LVS environment; the chip's later scalar selectors
+remain authoritative after processing project includes.
 After downloading participant data and building the integrated chip, run
 device-level LVS with:
 
@@ -290,6 +292,12 @@ Full-chip GDS assembly recursively resolves cell-instance arrays within each
 isolated project hierarchy into individual instances before import. Complex
 transforms and instance properties are preserved and the project bounding box
 is checked. Padring, chip-level, fill, and shape repetitions are not processed.
+
+Generated `configs/<TEAM>_lvs_config.json` files retain the project's nonempty
+scalar settings, including `TOP_SOURCE`, `TOP_LAYOUT`, and `LAYOUT_FILE`, so
+they can be used for separate project extraction checks. Team-root references
+are rewritten locally. When these files are included by the chip configuration,
+the chip's later top-level scalar declarations remain authoritative.
 
 `chipathon-build-project-defs` reads the integration YAML and generates the
 canonical project DEFs for every listed team. It uses each downloaded project's

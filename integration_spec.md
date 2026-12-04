@@ -1053,27 +1053,33 @@ becomes:
 $A01_ROOT/team_src/magic/chip_top_golden.spice
 ```
 
-The rewritten path must resolve to a downloaded regular file. Derived project
-configurations reference, but do not define, their `<TEAM>_ROOT` variable; the
-integrated top-level configuration defines it.
+The rewritten path must resolve to a downloaded regular file. Each derived
+project configuration defines its own `<TEAM>_ROOT` as its first key, before
+any setting that can reference it. The chip-level configuration and generated
+environment file do not define project-root variables.
 
 Project extraction and comparison settings required by that project, including
 `EXTRACT_FLATGLOB`, `EXTRACT_ABSTRACT`, `LVS_FLATTEN`, `LVS_NOFLATTEN`, and
 `LVS_IGNORE`, are preserved as cell-name/pattern lists and must never be
 resolved or validated as filesystem paths. Only `LVS_SPICE_FILES` and
-`LVS_VERILOG_FILES` receive source-file existence validation. Project `LAYOUT_FILE`, `TOP_LAYOUT`, and other
-project-run scalar values must not override the integrated top-level values.
+`LVS_VERILOG_FILES` receive source-file existence validation. Preserve all
+nonempty scalar project-run values, including `TOP_SOURCE`, `TOP_LAYOUT`, and
+`LAYOUT_FILE`, in each generated project configuration so it can drive a
+standalone extraction. Rewrite project-root references in those values to the
+corresponding team-root variable. The chip configuration lists project
+configurations in `INCLUDE_CONFIGS` before declaring its own top-level scalar
+values, so the chip's `TOP_SOURCE`, `TOP_LAYOUT`, and `LAYOUT_FILE` overwrite
+the included project values and remain authoritative for full-chip LVS.
 The derived project files act as hierarchical source/configuration fragments;
 the generated chip-level file owns the final integrated layout and top-cell
 settings.
 
 Derived project configurations preserve every nonempty original setting,
 including recognized and unrecognized scalar, list, boolean, numeric, and
-object-valued settings. Empty settings may be omitted. `TOP_SOURCE`,
-`TOP_LAYOUT`, and `LAYOUT_FILE` are omitted because the integrated chip-level
-configuration owns them. Any `UPRJ_ROOT` reference in a preserved setting is
-rewritten to the corresponding `<TEAM>_ROOT`; only source-list paths are
-subject to local-file existence validation.
+object-valued settings. Empty settings may be omitted. Any `UPRJ_ROOT`
+reference in a preserved setting is rewritten to the corresponding
+project-local `<TEAM>_ROOT`; only source-list paths are subject to local-file
+existence validation.
 
 ### 19.5 Integrated top-level configuration
 
@@ -1114,12 +1120,10 @@ The top-level `LVS_NOFLATTEN` list shall contain the final integrated top-cell
 name of every project, in integration-project order. Use the renamed wrapper
 top when integration has prefixed a source top with its team code.
 
-The top-level configuration defines one `<TEAM>_ROOT` value for every
-integrated project. The generated LVS environment script exports the identical
-set of project-code variables, and the direct LVS runner passes those same
-values in its subprocess environment. Thus each derived project configuration
-only needs to replace `$UPRJ_ROOT` with `$<TEAM>_ROOT` while preserving the
-repository-relative suffix.
+The derived project configurations, rather than the top-level configuration or
+environment script, define the `<TEAM>_ROOT` values. This keeps each project
+configuration self-contained for extraction while preserving repository-relative
+suffixes after `$UPRJ_ROOT` is rewritten to `$<TEAM>_ROOT`.
 
 Do not generate a shared `build/integrated/lvs_config.json`. Multiple chips may
 share `build/integrated`, so manifests and LVS execution must use the
@@ -1175,8 +1179,7 @@ The environment file shall export at least:
   `_lvs` suffix;
 - `INTEGRATION_ROOT`, containing the integrated GDS and generated top-level and
   padring Verilog;
-- `LVS_BUILD_ROOT`, containing generated LVS configurations and wrappers; and
-- one absolute `<TEAM>_ROOT` for every downloaded project source tree.
+- `LVS_BUILD_ROOT`, containing generated LVS configurations and wrappers.
 
 For extraction, additionally set `EXT_DIR=$WORK_ROOT/ext`, `CIFIN_STYLE=` and
 `EXTRACT_STYLE=` explicitly.

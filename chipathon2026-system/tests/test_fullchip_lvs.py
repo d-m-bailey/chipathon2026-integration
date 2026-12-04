@@ -449,17 +449,23 @@ def test_generates_hierarchical_configs_and_renamed_top_wrapper(tmp_path: Path):
         "$LVS_BUILD_ROOT/configs/A01_lvs_config.json",
         "$LVS_BUILD_ROOT/configs/B02_lvs_config.json",
     ]
+    top_keys = list(top)
+    assert top_keys.index("INCLUDE_CONFIGS") < top_keys.index("TOP_SOURCE")
+    assert top_keys.index("INCLUDE_CONFIGS") < top_keys.index("TOP_LAYOUT")
+    assert top_keys.index("INCLUDE_CONFIGS") < top_keys.index("LAYOUT_FILE")
     assert top["TOP_SOURCE"] == "demo"
     assert top["TOP_LAYOUT"] == "demo_lvs"
     assert top["LVS_NOFLATTEN"] == ["A01_core", "B02_core"]
     assert top["LAYOUT_FILE"] == f"{integrated.resolve()}/$TOP_SOURCE.gds"
-    assert top["A01_ROOT"] == str((data / "A01").resolve())
-    assert top["B02_ROOT"] == str((data / "B02").resolve())
+    assert "A01_ROOT" not in top
+    assert "B02_ROOT" not in top
     assert top["LVS_VERILOG_FILES"][-2:] == [
         str((integrated / "demo_padring.v").resolve()),
         f"{integrated.resolve()}/$TOP_SOURCE.v",
     ]
     fragment = json.loads((output / "configs/A01_lvs_config.json").read_text(encoding="utf-8"))
+    assert next(iter(fragment)) == "A01_ROOT"
+    assert fragment["A01_ROOT"] == str((data / "A01").resolve())
     assert fragment["LVS_VERILOG_FILES"] == ["$A01_ROOT/verilog/top.v"]
     assert fragment["LVS_NOFLATTEN"] == [
         "gf180mcu_fd_ip_sram__sram256x8m8wm1"
@@ -468,18 +474,17 @@ def test_generates_hierarchical_configs_and_renamed_top_wrapper(tmp_path: Path):
     assert fragment["NETGEN_SETUP"] == "$A01_ROOT/lvs/setup.tcl"
     assert fragment["CUSTOM_BOOLEAN"] is False
     assert "EMPTY_SETTING" not in fragment
-    assert "TOP_SOURCE" not in fragment
-    assert "TOP_LAYOUT" not in fragment
-    assert "LAYOUT_FILE" not in fragment
-    assert "A01_ROOT" not in fragment
+    assert fragment["TOP_SOURCE"] == "core"
+    assert fragment["TOP_LAYOUT"] == "core"
+    assert fragment["LAYOUT_FILE"] == "$A01_ROOT/gds/core.gds"
     wrapper = output / "wrappers/A01.v"
     assert "module A01_core (a);" in wrapper.read_text(encoding="utf-8")
     assert len(manifest["wrappers"]) == 1
     environment = manifest["environment"]
-    assert environment["A01_ROOT"] == str((data / "A01").resolve())
+    assert "A01_ROOT" not in environment
     assert environment["INTEGRATION_ROOT"] == str(integrated.resolve())
     env_text = (output / "demo_lvs.env").read_text(encoding="utf-8")
-    assert "export A01_ROOT=" in env_text
+    assert "export A01_ROOT=" not in env_text
     assert 'export WORK_ROOT="$HOME/work/demo"' in env_text
     assert 'export LOG_ROOT="$HOME/logs/demo"' in env_text
     assert 'export SIGNOFF_ROOT="$HOME/signoff/demo"' in env_text

@@ -1074,21 +1074,28 @@ Treat extraction settings such as `LVS_NOFLATTEN`, `LVS_FLATTEN`,
 patterns, not source-file paths. Apply file existence and root rewriting only
 to `LVS_SPICE_FILES` and `LVS_VERILOG_FILES`.
 Derived project LVS configurations preserve all nonempty original settings,
-including settings not recognized by the integration program. Omit only empty
-settings and the standalone-run selectors `TOP_SOURCE`, `TOP_LAYOUT`, and
-`LAYOUT_FILE`, which are owned by the integrated top-level configuration.
-Rewrite `UPRJ_ROOT` references in preserved values to `<TEAM>_ROOT`, while
-performing file-existence validation only for LVS source lists.
+including settings not recognized by the integration program and standalone
+selectors `TOP_SOURCE`, `TOP_LAYOUT`, and `LAYOUT_FILE`, so each generated
+project configuration can drive a separate extraction. Omit only empty
+settings. Rewrite `UPRJ_ROOT` references in preserved values to `<TEAM>_ROOT`,
+while performing file-existence validation only for LVS source lists. In the
+chip-specific configuration, process project includes before declaring the
+chip's own scalar selectors so the chip values override included project
+values for full-chip LVS.
 
 Full-chip integration generates the authoritative
 `build/integrated/lvs/<chip_name>_lvs_config.json`. It defines
-each included `<TEAM>_ROOT`, includes
+no project-root variables; instead, each generated project configuration places
+its own `<TEAM>_ROOT` definition first. The chip configuration includes
 `$LVS_ROOT/tech/$PDK/lvs_config.chipathon_io.json` followed by each derived
 project configuration in the integration LVS directory, and sets `TOP_SOURCE`, `TOP_LAYOUT`, `LAYOUT_FILE`, and
 the integrated structural-Verilog inputs for the selected chip.
 Do not generate a shared `build/integrated/lvs_config.json`. Manifests and LVS
 runs use the chip-specific file so configurations for other chips are not
 overwritten.
+The generated integrated LVS environment likewise omits all `<TEAM>_ROOT`
+variables because they are resolved while each self-contained project
+configuration is parsed.
 The chip-specific configuration sets `LVS_NOFLATTEN` to the final integrated
 top-cell names of all projects, including team-prefixed wrapper names where
 the original project top required renaming.

@@ -35,7 +35,6 @@ LIST_KEYS = (
     "EXTRACT_FLATGLOB", "EXTRACT_ABSTRACT", "EXTRACT_CREATE_SUBCUT",
     "LVS_FLATTEN", "LVS_NOFLATTEN", "LVS_IGNORE", *SOURCE_KEYS,
 )
-PROJECT_RUN_KEYS = {"TOP_SOURCE", "TOP_LAYOUT", "LAYOUT_FILE"}
 VARIABLE_RE = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
 
 
@@ -847,25 +846,35 @@ def generate_lvs_configs(
     project_top_cells: list[str] = []
     participant_sources: set[Path] = set()
     standard_libraries = set()
-    team_roots: dict[str, Path] = {}
+    home = Path.home().resolve()
+
+    def portable_path(path: Path) -> str:
+        path = path.resolve()
+        try:
+            return f"$HOME/{path.relative_to(home).as_posix()}"
+        except ValueError:
+            return str(path)
+
     for request in chip.projects:
         team, team_upper = request.team, request.team.upper()
         _info_path, lvs_path, _gds_path = resolve_project_data(data_root, team)
         original = load_lvs_config(lvs_path)
         _reject_deprecated_sources(original)
         team_root = data_root / team
-        team_roots[team_upper] = team_root.resolve()
         library = original.get("STD_CELL_LIBRARY")
         if isinstance(library, str) and library:
             standard_libraries.add(library)
-        # Preserve all participant settings except values that belong only to
-        # a standalone project run. The integrated top-level configuration
-        # owns its source/layout selection. Empty settings may be omitted.
-        fragment: dict[str, Any] = {
+        # Preserve standalone project settings so this generated configuration
+        # can also drive project extraction. The including chip configuration
+        # is parsed first and writes its own scalar values after its includes,
+        # so its top-level source/layout selection remains authoritative.
+        root_key = f"{team_upper}_ROOT"
+        fragment: dict[str, Any] = {root_key: portable_path(team_root)}
+        fragment.update({
             key: _rewrite_project_root(value, team_upper)
             for key, value in original.items()
-            if key not in PROJECT_RUN_KEYS and _nonempty_setting(value)
-        }
+            if key != root_key and _nonempty_setting(value)
+        })
         local_sources: list[Path] = []
         for key in LIST_KEYS:
             values = _as_list(original.get(key), key)
@@ -953,16 +962,7 @@ def generate_lvs_configs(
             return f"{build_var}/{source.relative_to(output_root.resolve()).as_posix()}"
         except ValueError:
             return str(source)
-    home = Path.home().resolve()
-    def portable_path(path: Path) -> str:
-        path = path.resolve()
-        try:
-            return f"$HOME/{path.relative_to(home).as_posix()}"
-        except ValueError:
-            return str(path)
-
     data = {
-        **{f"{team}_ROOT": portable_path(path) for team, path in team_roots.items()},
         "INCLUDE_CONFIGS": [
             "$LVS_ROOT/tech/$PDK/lvs_config.chipathon_io.json",
             *[f"{build_var}/configs/{path.name}" for path in project_configs],
@@ -982,7 +982,7 @@ def generate_lvs_configs(
         ],
     }
     json_dump(top_config, data)
-    home_root = Path.home().resolve()
+    home_root = home
     environment = {
         "LVS_ROOT": str(lvs_root.resolve()), "PDK_ROOT": str(pdk_root.resolve()), "PDK": pdk,
         "WORK_ROOT": str(home_root / "work" / chip.name),
@@ -990,7 +990,6 @@ def generate_lvs_configs(
         "SIGNOFF_ROOT": str(home_root / "signoff" / chip.name),
         "INTEGRATION_ROOT": str(integrated_root.resolve()),
         "LVS_BUILD_ROOT": str(output_root.resolve()),
-        **{f"{team}_ROOT": str(path) for team, path in team_roots.items()},
     }
     env_path = output_root / f"{chip.name}_lvs.env"
     env_path.write_text(render_environment(environment), encoding="utf-8")
