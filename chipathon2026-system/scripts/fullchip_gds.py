@@ -112,6 +112,66 @@ def namespace_source_cells(layout, top, prefix):
     return renamed
 
 
+def resolve_project_cell_arrays(layout, top, context):
+    """Expand cell-instance arrays reachable below one isolated project top."""
+    before_bbox = box_microns(top.dbbox())
+    pending = [top.cell_index()]
+    visited = set()
+    resolved = []
+    while pending:
+        cell_index = pending.pop()
+        if cell_index in visited:
+            continue
+        visited.add(cell_index)
+        cell = layout.cell(cell_index)
+        for instance in list(cell.each_inst()):
+            child_index = instance.cell_index
+            pending.append(child_index)
+            na, nb = int(instance.na), int(instance.nb)
+            if na <= 1 and nb <= 1:
+                continue
+            transforms = list(instance.cell_inst.each_cplx_trans())
+            expected = na * nb
+            if len(transforms) != expected:
+                raise RuntimeError(
+                    "%s cell array %s -> %s yielded %d transforms, expected %d"
+                    % (
+                        context, cell.name, layout.cell(child_index).name,
+                        len(transforms), expected,
+                    )
+                )
+            properties = instance.properties()
+            child_name = layout.cell(child_index).name
+            instance.delete()
+            for transform in transforms:
+                replacement = cell.insert(
+                    pya.CellInstArray(child_index, transform)
+                )
+                if properties:
+                    replacement.set_properties(properties)
+            resolved.append({
+                "parent_cell": cell.name,
+                "child_cell": child_name,
+                "columns": na,
+                "rows": nb,
+                "instances_created": expected,
+            })
+    after_bbox = box_microns(top.dbbox())
+    if not boxes_match(before_bbox, after_bbox):
+        raise RuntimeError(
+            "%s physical bounding box changed while resolving cell arrays: %s -> %s"
+            % (context, before_bbox, after_bbox)
+        )
+    return {
+        "hierarchy_cells_examined": len(visited),
+        "arrays_resolved": len(resolved),
+        "instances_created": sum(item["instances_created"] for item in resolved),
+        "details": resolved,
+        "bbox_before_microns": before_bbox,
+        "bbox_after_microns": after_bbox,
+    }
+
+
 def read_source_tree(filename, expected_top=None, namespace=None):
     source_layout = pya.Layout()
     source_layout.read(filename)
@@ -234,6 +294,9 @@ def build_gds(manifest, output):
         source_layout, source_top, source_bbox, renamed = read_source_tree(
             project["gds_path"], expected_top=project["source_top"], namespace=project["team"]
         )
+        array_resolution = resolve_project_cell_arrays(
+            source_layout, source_top, project["team"]
+        )
         destination = target.cell(project["integrated_top"])
         if destination is None:
             raise RuntimeError(
@@ -255,6 +318,7 @@ def build_gds(manifest, output):
             "team": project["team"], "source_dbu_microns": source_layout.dbu,
             "source_bbox_microns": source_bbox,
             "copied_bbox_microns": copied_bbox,
+            "cell_array_resolution": array_resolution,
         })
 
     label_layer = target.layer(

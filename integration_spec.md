@@ -538,8 +538,20 @@ It contains:
 - one `<chip_name>_padring` instance; and
 - one transformed instance of each team-prefixed project top cell.
 
-The project GDS geometry is not flattened. Hierarchy is preserved through
-tapeout export subject to the globally unique cell-name validation above.
+Before copying each isolated project hierarchy into the integrated layout,
+recursively inspect every reachable project cell and replace each cell-instance
+array with equivalent individual cell instances. Preserve the child cell,
+every per-element complex transform (including reflection and rotation), and
+instance properties, and verify that the project top-cell physical bounding box
+does not change. Record examined-cell, resolved-array, and created-instance
+counts plus per-array details in the integration cell-name/DBU report. This
+operation applies only to project source hierarchies: do not process the
+padring, chip-level hierarchy, post-integration fill cells, or any geometry
+shapes. In particular, do not alter arrays or repetitions of shapes.
+
+Apart from resolving project cell-instance arrays, project GDS geometry is not
+flattened. Hierarchy is preserved through tapeout export subject to the globally
+unique cell-name validation above.
 
 At every physical pad location, add the actual top-level project pin name as a
 GDS text object. The name is prefixed with the team code unless it already

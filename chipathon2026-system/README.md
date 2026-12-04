@@ -280,6 +280,11 @@ Old-format `cap_nmos_03v3_b` instances are normalized in all subcircuits in the
 same generated copies: a `C` instance receives an `X` prefix and `W`/`L` become
 `c_width`/`c_length`, with terminals and other parameters preserved.
 
+Full-chip GDS assembly recursively resolves cell-instance arrays within each
+isolated project hierarchy into individual instances before import. Complex
+transforms and instance properties are preserved and the project bounding box
+is checked. Padring, chip-level, fill, and shape repetitions are not processed.
+
 `chipathon-build-project-defs` reads the integration YAML and generates the
 canonical project DEFs for every listed team. It uses each downloaded project's
 configured GDS, measures its physical-content bounding box (non-tap/non-fill

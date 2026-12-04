@@ -1221,6 +1221,11 @@ KLayout to convert between source and destination DBUs. Do not read project GDS
 files directly into the destination layout, assume a common source DBU,
 manually rescale integer geometry, or create a duplicate project placement in
 addition to the DEF component.
+Before copying a project source tree, recursively expand every cell-instance
+array reachable from its top into individual instances with identical complex
+transforms and properties. Verify that expansion preserves the project bounding
+box. Apply this only inside isolated project layouts; never expand padring,
+chip-level, dummy-fill, or shape repetitions.
 After assembly, copy the complete top hierarchy into a separate layout whose
 DBU is 0.001 microns. KLayout must perform this conversion through `copy_tree`;
 verify unchanged physical bounds and export the 0.001-micron layout.
