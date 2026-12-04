@@ -625,21 +625,28 @@ def _spice_ports(text: str, subckt: str) -> list[str] | None:
     return None
 
 
-def _normalize_io_secondary_5p0(text: str) -> tuple[str, int, list[str]]:
-    """Convert legacy Xschem ppolyf_u syntax in io_secondary_5p0 only."""
+def _normalize_legacy_lvs_devices(text: str) -> tuple[str, dict[str, Any]]:
+    """Convert the supported legacy Xschem device-instance syntax."""
     output: list[str] = []
     in_target = False
     target_name = ""
-    changes = 0
-    updated_subckts: list[str] = []
-    instance = re.compile(
+    resistor_changes = 0
+    resistor_subckts: list[str] = []
+    capacitor_changes = 0
+    capacitor_subckts: list[str] = []
+    resistor = re.compile(
         r"^(\s*)(R\S*)\s+(\S+)\s+(\S+)\s+(\S+)\s+(ppolyf_u)\s+(.+?)(\s*)$",
+        re.IGNORECASE,
+    )
+    capacitor = re.compile(
+        r"^(\s*)(C\S*)\s+(\S+)\s+(\S+)\s+(cap_nmos_03v3_b)\s+(.+?)(\s*)$",
         re.IGNORECASE,
     )
     for line in text.splitlines(keepends=True):
         body = line.rstrip("\r\n")
         ending = line[len(body):]
         start = re.match(r"^\s*\.subckt\s+(\S+)", body, re.IGNORECASE)
+        end = re.match(r"^\s*\.ends(?:\s|$)", body, re.IGNORECASE)
         if start:
             target_name = start.group(1)
             subckt = target_name.casefold()
@@ -647,10 +654,10 @@ def _normalize_io_secondary_5p0(text: str) -> tuple[str, int, list[str]]:
                 subckt == "secondary_esd"
                 or subckt.endswith("io_secondary_5p0")
             )
-        elif re.match(r"^\s*\.ends(?:\s|$)", body, re.IGNORECASE):
+        elif end:
             in_target = False
         if in_target:
-            match = instance.match(body)
+            match = resistor.match(body)
             if match:
                 parameters = match.group(7)
                 has_width = re.search(r"(?i)(?<![\w])W\s*=", parameters)
@@ -671,34 +678,73 @@ def _normalize_io_secondary_5p0(text: str) -> tuple[str, int, list[str]]:
                         f"{match.group(4)} {third_terminal} {match.group(6)} "
                         f"{parameters}{match.group(8)}"
                     )
-                    changes += 1
-                    if target_name not in updated_subckts:
-                        updated_subckts.append(target_name)
+                    resistor_changes += 1
+                    if target_name not in resistor_subckts:
+                        resistor_subckts.append(target_name)
+        match = capacitor.match(body)
+        if match:
+            parameters = match.group(6)
+            has_width = re.search(r"(?i)(?<![\w])W\s*=", parameters)
+            has_length = re.search(r"(?i)(?<![\w])L\s*=", parameters)
+            if has_width and has_length:
+                parameters = re.sub(
+                    r"(?i)(?<![\w])W(?=\s*=)", "c_width", parameters
+                )
+                parameters = re.sub(
+                    r"(?i)(?<![\w])L(?=\s*=)", "c_length", parameters
+                )
+                body = (
+                    f"{match.group(1)}X{match.group(2)} {match.group(3)} "
+                    f"{match.group(4)} {match.group(5)} "
+                    f"{parameters}{match.group(7)}"
+                )
+                capacitor_changes += 1
+                subckt_name = target_name or "<top-level>"
+                if subckt_name not in capacitor_subckts:
+                    capacitor_subckts.append(subckt_name)
         output.append(body + ending)
-    return "".join(output), changes, updated_subckts
+        if end:
+            target_name = ""
+    return "".join(output), {
+        "io_secondary_5p0_ppolyf_u": {
+            "instances_changed": resistor_changes,
+            "subcircuits_updated": resistor_subckts,
+        },
+        "cap_nmos_03v3_b": {
+            "instances_changed": capacitor_changes,
+            "subcircuits_updated": capacitor_subckts,
+        },
+    }
 
 
 def _prepare_lvs_source(
     source: Path, destination: Path,
 ) -> tuple[Path, dict[str, Any] | None]:
     original = source.read_text(encoding="utf-8", errors="replace")
-    normalized, changes, updated_subckts = _normalize_io_secondary_5p0(original)
+    normalized, updates = _normalize_legacy_lvs_devices(original)
+    changes = sum(item["instances_changed"] for item in updates.values())
     if not changes:
         return source, None
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(normalized, encoding="utf-8")
-    for subckt in updated_subckts:
+    for subckt in updates["io_secondary_5p0_ppolyf_u"]["subcircuits_updated"]:
         print(
             f"[LVS] updated secondary ESD subcircuit {subckt} in "
             f"{source} -> {destination}",
             flush=True,
         )
+    for subckt in updates["cap_nmos_03v3_b"]["subcircuits_updated"]:
+        print(
+            f"[LVS] updated cap_nmos_03v3_b instances in subcircuit {subckt} "
+            f"in {source} -> {destination}",
+            flush=True,
+        )
     return destination, {
-        "kind": "io_secondary_5p0_legacy_ppolyf_u",
+        "kind": "legacy_xschem_device_syntax",
         "source": str(source.resolve()),
         "generated": str(destination.resolve()),
         "instances_changed": changes,
-        "subcircuits_updated": updated_subckts,
+        "updates": updates,
         "source_sha256": file_sha256(source),
         "generated_sha256": file_sha256(destination),
     }

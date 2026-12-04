@@ -1080,6 +1080,13 @@ configuration reference that copy, and record source/generated hashes and the
 replacement count in the chip LVS manifest. Print one progress message for each
 updated secondary-ESD subcircuit, including its source and generated file paths.
 
+Also normalize old-format `cap_nmos_03v3_b` instances in every SPICE
+subcircuit. When an instance name starts with `C` and the instance has both `W`
+and `L` parameters, prefix its instance name with `X`, rename `W` to `c_width`,
+and rename `L` to `c_length`. Preserve both terminals and every other parameter.
+Use the same generated-copy, manifest, and progress-message behavior as the
+secondary-ESD normalization.
+
 The top-level `LVS_NOFLATTEN` list shall contain the final integrated top-cell
 name of every project, in integration-project order. Use the renamed wrapper
 top when integration has prefixed a source top with its team code.

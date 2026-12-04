@@ -276,6 +276,9 @@ terminal of `VSS` becomes `VDD`. Downloaded sources remain unchanged, and the
 LVS manifest records each generated copy and its hashes.
 The integration output identifies every updated secondary-ESD subcircuit and
 shows its original and generated file paths.
+Old-format `cap_nmos_03v3_b` instances are normalized in all subcircuits in the
+same generated copies: a `C` instance receives an `X` prefix and `W`/`L` become
+`c_width`/`c_length`, with terminals and other parameters preserved.
 
 `chipathon-build-project-defs` reads the integration YAML and generates the
 canonical project DEFs for every listed team. It uses each downloaded project's
