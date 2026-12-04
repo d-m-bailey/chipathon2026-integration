@@ -241,6 +241,12 @@ Each project heading in `download.report` records the date of the downloaded
 branch-tip commit. The downloader obtains this timestamp with a metadata-only
 shallow Git fetch, without using the GitHub REST or GraphQL API.
 
+The downloader also warns about SPICE sources whose first line says they were
+created from a Magic `.ext` file, and Verilog sources containing `always*`
+blocks or non-trivial continuous assignments. Simple net-alias `assign`
+statements are accepted as structural. Findings are retained in the JSON
+download manifest and `download.report`; they do not fail the project.
+
 The LVS runner calls `run_extract` first, checks merge shorts with
 `check_extraction`, and repairs any top-level ports Magic dropped from
 `<TOP_LAYOUT>.layout.spice`. The original extracted netlist is maintained as

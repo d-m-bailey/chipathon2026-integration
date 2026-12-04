@@ -884,6 +884,19 @@ identifies the team, repository and immutable revision, repository-relative
 source path, and final local destination. Output is flushed so progress remains
 visible during long GDS and Git LFS transfers.
 
+The downloader performs advisory LVS-source checks without rejecting the
+project. Flag a SPICE source as a layout-extracted netlist when its first line
+states that it was created from an `.ext` file. Flag a Verilog source as
+non-structural when comment/string-stripped source contains an `always`,
+`always_comb`, `always_ff`, or `always_latch` statement, or when a continuous
+`assign` right-hand side is not a single net reference (optionally with bit or
+part selects). Simple net-to-net alias assignments are structural and are not
+flagged. Print each finding as a warning, attach structured finding codes and
+messages to the source and project records in the download manifest, and add a
+warning containing the repository-relative source path to `download.report`.
+Warnings do not move the project to the failed directory or stop other
+downloads.
+
 Repository probing assumes the branch is `main`. The downloader first requests
 `info.yaml` from `main` without querying the GitHub repository metadata API.
 Only when `main/info.yaml` is missing may it discover a different default

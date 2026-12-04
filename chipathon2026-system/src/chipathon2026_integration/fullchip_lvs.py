@@ -249,6 +249,51 @@ def relative_includes(data: bytes) -> list[str]:
     return includes
 
 
+def _verilog_without_comments_or_strings(text: str) -> str:
+    return re.sub(
+        r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\])*"',
+        lambda match: "\n" * match.group(0).count("\n"),
+        text,
+        flags=re.S,
+    )
+
+
+def source_quality_flags(data: bytes, *, spice: bool) -> list[dict[str, str]]:
+    """Return advisory source-quality findings for one downloaded LVS input."""
+    text = data.decode("utf-8", errors="replace")
+    if spice:
+        first_line = text.splitlines()[0] if text.splitlines() else ""
+        if re.search(r"(?i)\bcreated\s+from\b.*\.ext(?:\s|$)", first_line):
+            return [{
+                "code": "layout_extracted_spice",
+                "message": "SPICE first line identifies a layout netlist created from an .ext file",
+            }]
+        return []
+
+    clean = _verilog_without_comments_or_strings(text)
+    flags: list[dict[str, str]] = []
+    if re.search(r"(?i)\balways(?:_comb|_ff|_latch)?\b", clean):
+        flags.append({
+            "code": "verilog_always",
+            "message": "Verilog contains an always statement and is not purely structural",
+        })
+    simple_net = re.compile(
+        r"(?:[A-Za-z_$][\w$]*|\\\S+)(?:\s*\[[^\]]+\])*\Z"
+    )
+    for match in re.finditer(r"(?is)\bassign\s+(.+?);", clean):
+        statement = match.group(1).strip()
+        if "=" not in statement:
+            continue
+        _lhs, rhs = statement.split("=", 1)
+        if not simple_net.fullmatch(rhs.strip()):
+            flags.append({
+                "code": "verilog_nontrivial_assign",
+                "message": "Verilog contains a non-trivial continuous assignment",
+            })
+            break
+    return flags
+
+
 def _repo_path(value: str, config: dict[str, Any]) -> str | None:
     resolved = resolve_json_variables(config)
     # Source files supplied by the PDK/LVS installation are not participant downloads.
@@ -301,7 +346,7 @@ def _recreate_data_root(data_root: Path) -> None:
 
 def _download_project(
     session: requests.Session, repo: Repository, data_root: Path,
-    report_fields: dict[str, str] | None = None,
+    report_fields: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     report_fields = report_fields if report_fields is not None else {}
     team_root = data_root / repo.team
@@ -403,6 +448,8 @@ def _download_project(
     downloaded_paths: set[str] = set()
     missing_paths: set[str] = set()
     source_files: list[dict[str, Any]] = []
+    source_warnings: list[dict[str, str]] = []
+    report_fields["source_warnings"] = source_warnings
 
     def download_source(relative: str, *, spice: bool) -> None:
         if relative in downloaded_paths or relative in missing_paths:
@@ -418,10 +465,23 @@ def _download_project(
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes(data)
         downloaded_paths.add(relative)
+        flags = source_quality_flags(data, spice=spice)
         source_files.append({
             "repository_path": relative, "local_path": str(destination),
             "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+            "flags": flags,
         })
+        for flag in flags:
+            warning = {
+                "repository_path": relative,
+                "code": flag["code"],
+                "message": flag["message"],
+            }
+            source_warnings.append(warning)
+            print(
+                f"[{repo.team}] WARNING: {relative}: {flag['message']}",
+                file=sys.stderr, flush=True,
+            )
         if spice:
             pattern = r'''(?im)^\s*\.(?:include|inc)\s+(?:"([^"]+)"|'([^']+)'|([^\s]+))'''
             for match in re.finditer(pattern, data.decode("utf-8", errors="replace")):
@@ -479,6 +539,7 @@ def _download_project(
                        "local_path": str(lvs_path), "size": len(lvs_data),
                        "sha256": hashlib.sha256(lvs_data).hexdigest()},
         "source_files": sorted(source_files, key=lambda item: item["repository_path"]),
+        "source_warnings": source_warnings,
         "layout_file": {"repository_path": layout_relative,
                         "local_path": str(layout_path), "size": len(gds_data),
                         "sha256": hashlib.sha256(gds_data).hexdigest()},

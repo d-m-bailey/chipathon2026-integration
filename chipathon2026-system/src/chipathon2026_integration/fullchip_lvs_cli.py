@@ -59,6 +59,11 @@ def write_download_report(path: Path, manifest: dict) -> None:
                 f'  export_control: {file_field(fields.get("export_control", "unknown"))}',
                 f'  ERROR: {single_line(project["error"])}',
             ])
+            for warning in fields.get("source_warnings", []):
+                lines.append(
+                    f'  WARNING: {single_line(warning["repository_path"])}: '
+                    f'{single_line(warning["message"])}'
+                )
             continue
         export = project.get("export_control")
         branch = project.get("ref", "main")
@@ -72,6 +77,11 @@ def write_download_report(path: Path, manifest: dict) -> None:
             f'  TOP_LAYOUT: {single_line(project["top_layout"])}',
             f'  GDS saved: {file_field(project["layout_file"]["local_path"])}',
         ])
+        for warning in project.get("source_warnings", []):
+            lines.append(
+                f'  WARNING: {single_line(warning["repository_path"])}: '
+                f'{single_line(warning["message"])}'
+            )
     lines.extend([
         f'Successful: {len(manifest["projects"])}',
         f'Failed: {len(manifest["failures"])}',

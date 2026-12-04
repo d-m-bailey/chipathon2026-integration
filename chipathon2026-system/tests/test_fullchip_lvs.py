@@ -20,6 +20,7 @@ from chipathon2026_integration.fullchip_lvs import (
     resolve_default_branch,
     resolve_repo_revision,
     run_lvs,
+    source_quality_flags,
 )
 from chipathon2026_integration.fullchip_lvs_cli import (
     _format_elapsed,
@@ -268,6 +269,35 @@ def test_relative_netlist_includes_are_rejected():
     assert relative_includes(b'.include "$PDK_ROOT/models.spice"\n`include "/abs/defs.vh"\n') == []
 
 
+def test_source_quality_flags_extracted_spice_from_first_line_only():
+    flags = source_quality_flags(
+        b"* NGSPICE file created from layout/top.ext - technology: gf180mcuD\n"
+        b".subckt top a b\n.ends top\n",
+        spice=True,
+    )
+    assert [flag["code"] for flag in flags] == ["layout_extracted_spice"]
+    assert source_quality_flags(
+        b"* ordinary source netlist\n* created from stale.ext\n", spice=True
+    ) == []
+
+
+def test_source_quality_flags_behavioral_verilog_but_allows_net_aliases():
+    structural = (
+        b"module top(input a, output y);\n"
+        b"assign y = a;\nassign bus[0] = other[2];\n"
+        b"// always @(a) should not count\nendmodule\n"
+    )
+    assert source_quality_flags(structural, spice=False) == []
+
+    behavioral = (
+        b"module top(input a, b, output y);\n"
+        b"assign y = a & b;\nalways @(*) q = a;\nendmodule\n"
+    )
+    assert {flag["code"] for flag in source_quality_flags(behavioral, spice=False)} == {
+        "verilog_always", "verilog_nontrivial_assign",
+    }
+
+
 def test_normalizes_legacy_ppolyf_u_resistors_in_every_subcircuit():
     source = (
         ".subckt secondary_esd VDD to_gate ASIG5V VSS\n"
@@ -514,6 +544,10 @@ def test_unified_download_preserves_repository_paths_and_replaces_team_trees(tmp
             return b"project:\n  lvs_config: ${UPRJ_ROOT}/checks/lvs_config.json\n"
         if path == "checks/lvs_config.json":
             return json.dumps(configs[repo]).encode()
+        if path == "netlist/core.v":
+            return b"module core(input a, b, output y); assign y = a & b; endmodule\n"
+        if path == "netlist/B02_core.spice":
+            return b"* SPICE file created from B02_core.ext - technology gf180\n.subckt B02_core a b\n.ends\n"
         return f"downloaded:{repo}:{path}\n".encode()
 
     class Response:
@@ -556,6 +590,18 @@ def test_unified_download_preserves_repository_paths_and_replaces_team_trees(tmp
     assert a01["export_control"]["repository_path"] == "docs/export.pdf"
     b02 = next(item for item in manifest["projects"] if item["team"] == "B02")
     assert b02["export_control"] is None
+    assert [warning["code"] for warning in a01["source_warnings"]] == [
+        "verilog_nontrivial_assign"
+    ]
+    assert [warning["code"] for warning in b02["source_warnings"]] == [
+        "layout_extracted_spice"
+    ]
+    from chipathon2026_integration.fullchip_lvs_cli import write_download_report
+    report = tmp_path / "download.report"
+    write_download_report(report, manifest)
+    report_text = report.read_text(encoding="utf-8")
+    assert "WARNING: netlist/core.v: Verilog contains a non-trivial" in report_text
+    assert "WARNING: netlist/B02_core.spice: SPICE first line" in report_text
 
 
 @pytest.mark.parametrize("missing_export", [False, True])
