@@ -346,6 +346,37 @@ def test_normalizes_legacy_cap_nmos_in_every_subcircuit():
     assert "C2 a b another_model W=1u L=2u" in normalized
 
 
+def test_normalizes_legacy_mim_capacitors_and_m_prefixed_instances():
+    source = (
+        ".subckt analog VDD VSS in out\n"
+        "C322 VSS VSS cap_mim_2f0fF W=5e-6 L=5e-6 M=1\n"
+        "M1 out in VSS VSS nfet_03v3 W=1u L=0.28u\n"
+        "  m_lower out in VSS VSS nfet_03v3 w=2u l=0.28u\n"
+        ".model MTEST NMOS\n"
+        "* M2 is a comment, not an instance\n"
+        ".ends analog\n"
+    )
+
+    normalized, updates = _normalize_legacy_lvs_devices(source)
+
+    assert updates["cap_mim_2f0fF"] == {
+        "instances_changed": 1,
+        "subcircuits_updated": ["analog"],
+    }
+    assert updates["mosfet_instances"] == {
+        "instances_changed": 2,
+        "subcircuits_updated": ["analog"],
+    }
+    assert (
+        "XC322 VSS VSS cap_mim_2f0fF c_width=5e-6 c_length=5e-6 M=1"
+        in normalized
+    )
+    assert "XM1 out in VSS VSS nfet_03v3 W=1u L=0.28u" in normalized
+    assert "  Xm_lower out in VSS VSS nfet_03v3 w=2u l=0.28u" in normalized
+    assert ".model MTEST NMOS" in normalized
+    assert "* M2 is a comment, not an instance" in normalized
+
+
 def test_lvs_config_uses_generated_normalized_secondary_io_source(
     tmp_path: Path, capsys,
 ):

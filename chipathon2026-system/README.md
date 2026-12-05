@@ -287,6 +287,9 @@ shows its original and generated file paths.
 Old-format `cap_nmos_03v3_b` instances are normalized in all subcircuits in the
 same generated copies: a `C` instance receives an `X` prefix and `W`/`L` become
 `c_width`/`c_length`, with terminals and other parameters preserved.
+Old-format `cap_mim_2f0fF` instances receive the same conversion. Every SPICE
+device-instance line beginning with `M` also receives an `X` prefix; comments,
+directives, and the remainder of each instance line are preserved.
 
 Full-chip GDS assembly recursively resolves cell-instance arrays within each
 isolated project hierarchy into individual instances before import. Complex

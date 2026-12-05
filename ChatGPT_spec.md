@@ -1083,6 +1083,16 @@ chip-specific configuration, process project includes before declaring the
 chip's own scalar selectors so the chip values override included project
 values for full-chip LVS.
 
+Before LVS, create generated copies of source SPICE files that need legacy
+device-syntax normalization; never modify downloaded source data. In addition
+to the documented `ppolyf_u` and `cap_nmos_03v3_b` conversions, convert every
+old-format `C... cap_mim_2f0fF` instance having `W` and `L` parameters to an
+`X` instance and rename those parameters to `c_width` and `c_length`. Prefix
+every device-instance name whose first non-whitespace character is `M` with
+`X`, without changing the remainder of the line. Comments and SPICE directives
+such as `.model` are not device instances. Record the generated copies,
+hashes, and counts in the LVS manifest and report each affected subcircuit.
+
 Full-chip integration generates the authoritative
 `build/integrated/lvs/<chip_name>_lvs_config.json`. It defines
 no project-root variables; instead, each generated project configuration places

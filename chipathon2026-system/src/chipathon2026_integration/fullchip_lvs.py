@@ -693,6 +693,10 @@ def _normalize_legacy_lvs_devices(text: str) -> tuple[str, dict[str, Any]]:
     resistor_subckts: list[str] = []
     capacitor_changes = 0
     capacitor_subckts: list[str] = []
+    mim_capacitor_changes = 0
+    mim_capacitor_subckts: list[str] = []
+    mosfet_changes = 0
+    mosfet_subckts: list[str] = []
     resistor = re.compile(
         r"^(\s*)(R\S*)\s+(\S+)\s+(\S+)\s+(\S+)\s+(ppolyf_u)(?:\s+(.+?))?(\s*)$",
         re.IGNORECASE,
@@ -701,6 +705,11 @@ def _normalize_legacy_lvs_devices(text: str) -> tuple[str, dict[str, Any]]:
         r"^(\s*)(C\S*)\s+(\S+)\s+(\S+)\s+(cap_nmos_03v3_b)\s+(.+?)(\s*)$",
         re.IGNORECASE,
     )
+    mim_capacitor = re.compile(
+        r"^(\s*)(C\S*)\s+(\S+)\s+(\S+)\s+(cap_mim_2f0fF)\s+(.+?)(\s*)$",
+        re.IGNORECASE,
+    )
+    mosfet = re.compile(r"^(\s*)(M\S*)(\s+.*)$", re.IGNORECASE)
     for line in text.splitlines(keepends=True):
         body = line.rstrip("\r\n")
         ending = line[len(body):]
@@ -752,6 +761,34 @@ def _normalize_legacy_lvs_devices(text: str) -> tuple[str, dict[str, Any]]:
                 subckt_name = target_name or "<top-level>"
                 if subckt_name not in capacitor_subckts:
                     capacitor_subckts.append(subckt_name)
+        match = mim_capacitor.match(body)
+        if match:
+            parameters = match.group(6)
+            has_width = re.search(r"(?i)(?<![\w])W\s*=", parameters)
+            has_length = re.search(r"(?i)(?<![\w])L\s*=", parameters)
+            if has_width and has_length:
+                parameters = re.sub(
+                    r"(?i)(?<![\w])W(?=\s*=)", "c_width", parameters
+                )
+                parameters = re.sub(
+                    r"(?i)(?<![\w])L(?=\s*=)", "c_length", parameters
+                )
+                body = (
+                    f"{match.group(1)}X{match.group(2)} {match.group(3)} "
+                    f"{match.group(4)} {match.group(5)} "
+                    f"{parameters}{match.group(7)}"
+                )
+                mim_capacitor_changes += 1
+                subckt_name = target_name or "<top-level>"
+                if subckt_name not in mim_capacitor_subckts:
+                    mim_capacitor_subckts.append(subckt_name)
+        match = mosfet.match(body)
+        if match:
+            body = f"{match.group(1)}X{match.group(2)}{match.group(3)}"
+            mosfet_changes += 1
+            subckt_name = target_name or "<top-level>"
+            if subckt_name not in mosfet_subckts:
+                mosfet_subckts.append(subckt_name)
         output.append(body + ending)
         if end:
             target_name = ""
@@ -763,6 +800,14 @@ def _normalize_legacy_lvs_devices(text: str) -> tuple[str, dict[str, Any]]:
         "cap_nmos_03v3_b": {
             "instances_changed": capacitor_changes,
             "subcircuits_updated": capacitor_subckts,
+        },
+        "cap_mim_2f0fF": {
+            "instances_changed": mim_capacitor_changes,
+            "subcircuits_updated": mim_capacitor_subckts,
+        },
+        "mosfet_instances": {
+            "instances_changed": mosfet_changes,
+            "subcircuits_updated": mosfet_subckts,
         },
     }
 
@@ -787,6 +832,18 @@ def _prepare_lvs_source(
         print(
             f"[LVS] updated cap_nmos_03v3_b instances in subcircuit {subckt} "
             f"in {source} -> {destination}",
+            flush=True,
+        )
+    for subckt in updates["cap_mim_2f0fF"]["subcircuits_updated"]:
+        print(
+            f"[LVS] updated cap_mim_2f0fF instances in subcircuit {subckt} "
+            f"in {source} -> {destination}",
+            flush=True,
+        )
+    for subckt in updates["mosfet_instances"]["subcircuits_updated"]:
+        print(
+            f"[LVS] updated M-prefixed instances in subcircuit {subckt} in "
+            f"{source} -> {destination}",
             flush=True,
         )
     return destination, {

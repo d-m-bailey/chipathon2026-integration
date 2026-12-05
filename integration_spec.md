@@ -1116,6 +1116,14 @@ and rename `L` to `c_length`. Preserve both terminals and every other parameter.
 Use the same generated-copy, manifest, and progress-message behavior as the
 secondary-ESD normalization.
 
+Apply the same capacitor conversion to old-format `cap_mim_2f0fF` instances:
+when a `C` instance has both `W` and `L`, prefix its name with `X` and rename
+those parameters to `c_width` and `c_length`. Preserve all other parameters,
+including multiplicity. Also prefix every SPICE device-instance name whose
+first non-whitespace character is `M` with `X`, preserving the rest of the
+line. Do not treat comments or directives such as `.model` as instances. Use
+the same generated-copy, manifest, and progress-message behavior.
+
 The top-level `LVS_NOFLATTEN` list shall contain the final integrated top-cell
 name of every project, in integration-project order. Use the renamed wrapper
 top when integration has prefixed a source top with its team code.
