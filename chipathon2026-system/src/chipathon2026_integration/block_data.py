@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import os
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -78,6 +79,8 @@ def load_block_variants(path: Path) -> dict[str, BlockVariant]:
     return variants
 
 
-BLOCK_DATA_PATH = Path(__file__).with_name("blocks.data")
+BLOCK_DATA_PATH = Path(
+    os.environ.get("CHIPATHON_BLOCK_DATA", Path(__file__).with_name("blocks.data"))
+).expanduser()
 BLOCK_VARIANTS = load_block_variants(BLOCK_DATA_PATH)
 

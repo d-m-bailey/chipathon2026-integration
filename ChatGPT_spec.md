@@ -788,8 +788,11 @@ when another rectangle for that terminal remains.
 
 ## **24.1 Canonical user-block slot allocations**
 
-The repository-root `blocks.data` tab-separated table is the authoritative
-source for DEF block variants. Load `Blocks`, `Pin order`, `Placement`,
+The repository-root `blocks.data` tab-separated table is the default
+authoritative source for DEF block variants. `Makefile.fullchip` provides a
+`BLOCK_DATA` override, propagated at process startup through the
+`CHIPATHON_BLOCK_DATA` environment variable so every importing module uses the
+same selected table. Load `Blocks`, `Pin order`, `Placement`,
 `width`, `height`, `Area`, and `block` at process startup, without hardcoded
 geometry fallbacks. Package the same table for installed commands.
 Padframe configuration and project DEF generation must use the same shared

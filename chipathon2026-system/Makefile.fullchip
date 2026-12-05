@@ -7,6 +7,7 @@ PADRING ?= $(PADRING_BUILD_DIR)/padring
 CHIP_CONFIG ?= integration.yaml
 BASE_CHIP ?=
 DATA_ROOT ?= data
+BLOCK_DATA ?= $(REPOSITORY_ROOT)/blocks.data
 PROJECT_ROOT ?= build/padframes
 OUTPUT_ROOT ?= build/integrated
 LVS_OUTPUT_ROOT ?= $(OUTPUT_ROOT)/lvs
@@ -32,7 +33,7 @@ VALIDATION_ONLY ?=
 .PHONY: all validate
 
 all:
-	$(FULLCHIP) $(CHIP_CONFIG) \
+	CHIPATHON_BLOCK_DATA="$(BLOCK_DATA)" $(FULLCHIP) $(CHIP_CONFIG) \
 		$(if $(BASE_CHIP),--base-chip $(BASE_CHIP)) \
 		--data-root $(DATA_ROOT) \
 		--project-root $(PROJECT_ROOT) \

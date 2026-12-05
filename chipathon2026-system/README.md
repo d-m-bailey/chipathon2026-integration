@@ -13,9 +13,14 @@ Start from `examples/integration.yaml` and `examples/base_chip.yaml`. Relative
 ```bash
 make -f chipathon2026-system/Makefile.fullchip \
   CHIP_CONFIG=integration.yaml \
+  BLOCK_DATA=/path/to/blocks.data \
   TECH_PDK=/path/to/gf180mcuD \
   PADRING=/path/to/padring
 ```
+
+`BLOCK_DATA` selects the block-variant TSV used for integration. It defaults
+to the repository-root `blocks.data`. Direct Python entry-point invocations can
+select the same table with the `CHIPATHON_BLOCK_DATA` environment variable.
 
 Use the `validate` target to inspect project GDS PR boundaries, variant
 eligibility, transformed placement, spacing, and pad-slot ownership without
