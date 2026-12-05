@@ -790,7 +790,8 @@ when another rectangle for that terminal remains.
 
 The repository-root `blocks.data` tab-separated table is the default
 authoritative source for DEF block variants. `Makefile.fullchip` provides a
-`BLOCK_DATA` override, propagated at process startup through the
+`BLOCK_DATA` override in both `Makefile.fullchip` and `Makefile.padframe`,
+propagated at process startup through the
 `CHIPATHON_BLOCK_DATA` environment variable so every importing module uses the
 same selected table. Load `Blocks`, `Pin order`, `Placement`,
 `width`, `height`, `Area`, and `block` at process startup, without hardcoded

@@ -21,6 +21,7 @@ PADRING_SOURCES := \
 	$(wildcard $(PADRING_SOURCE_DIR)/src/gds2/*)
 
 DATA_ROOT ?= data
+BLOCK_DATA ?= $(PADRING_SOURCE_DIR)/blocks.data
 OUTPUT_DIR ?= build/padframes
 TEMPLATE ?= $(MAKEFILE_DIR)padring_template.cfg
 PADRING ?= $(DEFAULT_PADRING)
@@ -71,7 +72,7 @@ help:
 	@echo "  make -f chipathon2026-system/Makefile.padframe project-def-A01"
 	@echo "  make -f chipathon2026-system/Makefile.padframe project-def-A01/A"
 	@echo
-	@echo "Overrideable paths: DATA_ROOT OUTPUT_DIR TEMPLATE PADRING TECH_PDK KLAYOUT STANDARD_CELL_LEFS LAYER_PROPERTIES"
+	@echo "Overrideable paths: DATA_ROOT BLOCK_DATA OUTPUT_DIR TEMPLATE PADRING TECH_PDK KLAYOUT STANDARD_CELL_LEFS LAYER_PROPERTIES"
 	@echo "Overrideable geometry: DEF_DBU PAD_MARKER_LAYER PAD_MARKER_DATATYPE PROJECT_OUTLINE_LAYER PROJECT_OUTLINE_DATATYPE"
 	@echo "Overrideable project DEF variant: VARIANT (for example VARIANT=BVE)"
 
@@ -84,13 +85,13 @@ $(DEFAULT_PADRING): $(PADRING_SOURCES)
 # edits to included YAML data are not hidden from make's dependency tracking.
 %: $(DATA_ROOT)/%/info.yaml $(TEMPLATE) $(PADRING)
 	@mkdir -p $(OUTPUT_DIR)/$@
-	$(INTEGRATE) generate-padring $< $(TEMPLATE) \
+	CHIPATHON_BLOCK_DATA="$(BLOCK_DATA)" $(INTEGRATE) generate-padring $< $(TEMPLATE) \
 		--block A \
 		--team-code $@ \
 		--output $(OUTPUT_DIR)/$@/$@_padring.cfg \
 		--map-out $(OUTPUT_DIR)/$@/$@_pad_map.yaml \
 		--map-json-out $(OUTPUT_DIR)/$@/$@_pad_map.json
-	$(INTEGRATE) run-padring \
+	CHIPATHON_BLOCK_DATA="$(BLOCK_DATA)" $(INTEGRATE) run-padring \
 		--padring $(PADRING) \
 		--tech-pdk $(TECH_PDK) \
 		--cfg $(OUTPUT_DIR)/$@/$@_padring.cfg \
@@ -124,7 +125,8 @@ $(DEFAULT_PADRING): $(PADRING_SOURCES)
 define PROJECT_DEF_VARIANT_TARGET
 project-def-%/$(1):
 	$$(MAKE) -f $(abspath $(lastword $(MAKEFILE_LIST))) project-def-$$* \
-		DATA_ROOT=$(DATA_ROOT) OUTPUT_DIR=$(OUTPUT_DIR) TEMPLATE=$(TEMPLATE) \
+		DATA_ROOT=$(DATA_ROOT) BLOCK_DATA="$(BLOCK_DATA)" \
+		OUTPUT_DIR=$(OUTPUT_DIR) TEMPLATE=$(TEMPLATE) \
 		PADRING=$(PADRING) PDK_ROOT=$(PDK_ROOT) PDK=$(PDK) TECH_PDK=$(TECH_PDK) \
 		KLAYOUT=$(KLAYOUT) DEF_DBU=$(DEF_DBU) \
 		PROJECT_OUTLINE_LAYER=$(PROJECT_OUTLINE_LAYER) \
@@ -135,7 +137,7 @@ $(foreach variant,$(VARIANT_CODES),$(eval $(call PROJECT_DEF_VARIANT_TARGET,$(va
 
 project-def-%: $(DATA_ROOT)/%/info.yaml $(TEMPLATE) $(PADRING)
 	@mkdir -p $(OUTPUT_DIR)/$*/project_defs
-	$(INTEGRATE) resolve-project-gds \
+	CHIPATHON_BLOCK_DATA="$(BLOCK_DATA)" $(INTEGRATE) resolve-project-gds \
 		--data-root $(DATA_ROOT) \
 		--team-code $* \
 		--output $(OUTPUT_DIR)/$*/$*_project_gds.json
@@ -147,7 +149,7 @@ project-def-%: $(DATA_ROOT)/%/info.yaml $(TEMPLATE) $(PADRING)
 		-rd layer_properties=$(LAYER_PROPERTIES) \
 		-rd std_cell_lefs="$(STANDARD_CELL_LEFS)" \
 		-r $(MEASURE_PROJECT_GDS)
-	$(INTEGRATE) build-project-defs $< $(TEMPLATE) \
+	CHIPATHON_BLOCK_DATA="$(BLOCK_DATA)" $(INTEGRATE) build-project-defs $< $(TEMPLATE) \
 		--team-code $* \
 		--project-size-json $(OUTPUT_DIR)/$*/$*_project_size.json \
 		--padring $(PADRING) \

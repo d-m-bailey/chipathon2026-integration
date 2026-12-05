@@ -21,6 +21,13 @@ make -f chipathon2026-system/Makefile.fullchip \
 `BLOCK_DATA` selects the block-variant TSV used for integration. It defaults
 to the repository-root `blocks.data`. Direct Python entry-point invocations can
 select the same table with the `CHIPATHON_BLOCK_DATA` environment variable.
+The same override is accepted by `Makefile.padframe`, including its
+variant-qualified `project-def-<TEAM>/<VARIANT>` targets:
+
+```bash
+make -f chipathon2026-system/Makefile.padframe project-def-A68/BVE \
+  BLOCK_DATA=/path/to/blocks.data
+```
 
 Use the `validate` target to inspect project GDS PR boundaries, variant
 eligibility, transformed placement, spacing, and pad-slot ownership without
