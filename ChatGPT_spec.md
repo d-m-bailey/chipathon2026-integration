@@ -1115,6 +1115,10 @@ configuration is parsed.
 The chip-specific configuration sets `LVS_NOFLATTEN` to the final integrated
 top-cell names of all projects, including team-prefixed wrapper names where
 the original project top required renaming.
+When a renamed project top requires a generated Verilog wrapper, preserve the
+source module's port order, directions, signedness, and packed bus dimensions.
+Do not redeclare all wrapper ports as scalar `inout` signals. The wrapper uses
+named connections to instantiate the unmodified participant module.
 The generated LVS environment uses runtime directories named with the actual
 `TOP_SOURCE` value: `WORK_ROOT=$HOME/work/<TOP_SOURCE>`,
 `LOG_ROOT=$HOME/logs/<TOP_SOURCE>`, and

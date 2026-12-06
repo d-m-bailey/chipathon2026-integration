@@ -1144,7 +1144,9 @@ team-prefix rule, LVS shall use a generated source wrapper with the same final
 name rather than editing the participant's downloaded netlist.  The wrapper
 instantiates the participant's original top module or subcircuit and preserves
 the exact terminal names and order required by the source format and project
-interface metadata.  No wrapper is generated when source and integrated layout
+interface metadata. Verilog wrappers also preserve each source port's
+direction, signedness, and packed bus dimensions; they must not coerce the
+interface to scalar `inout` declarations. No wrapper is generated when source and integrated layout
 top names already agree.
 
 Generated wrapper names, wrapped source names, source file, language, and port

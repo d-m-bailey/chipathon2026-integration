@@ -13,6 +13,7 @@ from chipathon2026_integration.fullchip_lvs import (
     _recreate_data_root,
     _spice_ports,
     _top_merge_short_groups,
+    _write_wrapper,
     download_projects,
     generate_lvs_configs,
     load_repo_list,
@@ -38,6 +39,44 @@ def test_spice_top_match_does_not_accept_prefixed_macro_names():
     )
 
     assert _spice_ports(text, "E03") == ["VSS", "VDD"]
+
+
+def test_renamed_verilog_wrapper_preserves_ansi_port_interfaces(tmp_path: Path):
+    source = tmp_path / "source.v"
+    source.write_text(
+        "module core(input signed [7:0] data, input enable, "
+        "output [3:0] result, inout VSS); endmodule\n",
+        encoding="utf-8",
+    )
+
+    wrapper = Path(_write_wrapper(tmp_path / "A01_core", "A01_core", "core", [source]))
+    text = wrapper.read_text(encoding="utf-8")
+
+    assert "input signed [7:0] data;" in text
+    assert "input enable;" in text
+    assert "output [3:0] result;" in text
+    assert "inout VSS;" in text
+    assert ".data(data)" in text
+    assert "inout data" not in text
+
+
+def test_renamed_verilog_wrapper_preserves_nonansi_port_interfaces(tmp_path: Path):
+    source = tmp_path / "source.v"
+    source.write_text(
+        "module core(data, result, VDD);\n"
+        "  input [15:0] data;\n"
+        "  output signed [1:0] result;\n"
+        "  inout VDD;\n"
+        "endmodule\n",
+        encoding="utf-8",
+    )
+
+    wrapper = Path(_write_wrapper(tmp_path / "A01_core", "A01_core", "core", [source]))
+    text = wrapper.read_text(encoding="utf-8")
+
+    assert "input [15:0] data;" in text
+    assert "output signed [1:0] result;" in text
+    assert "inout VDD;" in text
 
 
 def test_repairs_missing_extracted_top_ports_reentrantly(tmp_path: Path):

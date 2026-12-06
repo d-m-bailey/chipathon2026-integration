@@ -315,6 +315,9 @@ scalar settings, including `TOP_SOURCE`, `TOP_LAYOUT`, and `LAYOUT_FILE`, so
 they can be used for separate project extraction checks. Team-root references
 are rewritten locally. When these files are included by the chip configuration,
 the chip's later top-level scalar declarations remain authoritative.
+Generated Verilog wrappers for renamed project top cells preserve source port
+directions, signedness, and packed bus ranges instead of converting every port
+to a scalar `inout`.
 
 `chipathon-build-project-defs` reads the integration YAML and generates the
 canonical project DEFs for every listed team. It uses each downloaded project's

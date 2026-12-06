@@ -655,18 +655,87 @@ def _source_definitions(path: Path) -> list[tuple[str, str]]:
     return definitions
 
 
-def _verilog_ports(text: str, module: str) -> list[str] | None:
+def _split_verilog_list(value: str) -> list[str]:
+    """Split a comma list without splitting inside packed dimensions."""
+    result: list[str] = []
+    start = 0
+    depth = 0
+    for index, character in enumerate(value):
+        if character in "([{":
+            depth += 1
+        elif character in ")]}" and depth:
+            depth -= 1
+        elif character == "," and depth == 0:
+            result.append(value[start:index].strip())
+            start = index + 1
+    result.append(value[start:].strip())
+    return [item for item in result if item]
+
+
+def _verilog_port_interface(
+    text: str, module: str,
+) -> list[tuple[str, str, bool, str]] | None:
+    """Return (name, direction, signed, packed-range) for a module interface."""
     clean = re.sub(r"/\*.*?\*/|//[^\n]*", "", text, flags=re.S)
     match = re.search(rf"\bmodule\s+{re.escape(module)}\s*(?:#\s*\(.*?\)\s*)?\((.*?)\)\s*;", clean, re.S)
     if not match:
         return None
-    ports = []
-    for item in match.group(1).split(","):
-        names = re.findall(r"[A-Za-z_][\w$]*(?:\s*\[[^]]+\])?", re.sub(r"\[[^]]+\]", "", item))
-        names = [name for name in names if name not in {"input", "output", "inout", "wire", "reg", "logic", "signed", "unsigned"}]
+    header_names: list[str] = []
+    interface: dict[str, tuple[str, bool, str]] = {}
+    inherited: tuple[str, bool, str] | None = None
+    ignored = {"input", "output", "inout", "wire", "tri", "reg", "logic",
+               "signed", "unsigned", "supply0", "supply1"}
+
+    for item in _split_verilog_list(match.group(1)):
+        direction_match = re.match(r"^\s*(input|output|inout)\b", item, re.I)
+        if direction_match:
+            direction = direction_match.group(1).lower()
+            signed = bool(re.search(r"\bsigned\b", item, re.I))
+            packed = " ".join(re.findall(r"\[[^]]+\]", item))
+            inherited = (direction, signed, packed)
+        names = re.findall(r"[A-Za-z_][\w$]*", re.sub(r"\[[^]]+\]", " ", item))
+        names = [name for name in names if name.lower() not in ignored]
         if names:
-            ports.append(names[-1])
-    return ports
+            name = names[-1]
+            header_names.append(name)
+            if inherited is not None:
+                interface[name] = inherited
+
+    # Traditional Verilog lists names in the header and declarations in the body.
+    module_body = clean[match.end():]
+    endmodule = re.search(r"\bendmodule\b", module_body, re.I)
+    if endmodule:
+        module_body = module_body[:endmodule.start()]
+    for declaration in re.finditer(
+        r"(?ims)^\s*(input|output|inout)\b(.*?);", module_body
+    ):
+        direction = declaration.group(1).lower()
+        value = declaration.group(2)
+        signed = bool(re.search(r"\bsigned\b", value, re.I))
+        packed = " ".join(re.findall(r"\[[^]]+\]", value))
+        for item in _split_verilog_list(value):
+            names = re.findall(
+                r"[A-Za-z_][\w$]*", re.sub(r"\[[^]]+\]", " ", item)
+            )
+            names = [name for name in names if name.lower() not in ignored]
+            if names and names[-1] in header_names:
+                interface[names[-1]] = (direction, signed, packed)
+
+    missing = [name for name in header_names if name not in interface]
+    if missing:
+        raise ConfigError(
+            f"{module}: cannot determine Verilog declaration for port(s): "
+            + ", ".join(missing)
+        )
+    return [
+        (name, interface[name][0], interface[name][1], interface[name][2])
+        for name in header_names
+    ]
+
+
+def _verilog_ports(text: str, module: str) -> list[str] | None:
+    interface = _verilog_port_interface(text, module)
+    return None if interface is None else [item[0] for item in interface]
 
 
 def _spice_ports(text: str, subckt: str) -> list[str] | None:
@@ -861,20 +930,32 @@ def _write_wrapper(path: Path, integrated: str, source: str, source_files: Itera
     matches = []
     for source_file in source_files:
         text = source_file.read_text(encoding="utf-8", errors="replace")
-        ports = _verilog_ports(text, source)
-        if ports is not None:
-            matches.append(("verilog", ports, source_file))
+        interface = _verilog_port_interface(text, source)
+        if interface is not None:
+            matches.append(("verilog", interface, source_file))
         ports = _spice_ports(text, source)
         if ports is not None:
             matches.append(("spice", ports, source_file))
     if len(matches) != 1:
         raise ConfigError(f"{source}: expected exactly one source top definition, found {len(matches)}")
-    language, ports, _ = matches[0]
+    language, interface, _ = matches[0]
     if language == "verilog":
         path = path.with_suffix(".v")
+        ports = [item[0] for item in interface]
         connections = ", ".join(f".{port}({port})" for port in ports)
-        path.write_text(f"module {integrated} ({', '.join(ports)});\n  inout {', '.join(ports)};\n  {source} wrapped_project ({connections});\nendmodule\n", encoding="utf-8")
+        declarations = []
+        for port, direction, signed, packed in interface:
+            modifiers = " signed" if signed else ""
+            dimension = f" {packed}" if packed else ""
+            declarations.append(f"  {direction}{modifiers}{dimension} {port};")
+        path.write_text(
+            f"module {integrated} ({', '.join(ports)});\n"
+            + "\n".join(declarations)
+            + f"\n  {source} wrapped_project ({connections});\nendmodule\n",
+            encoding="utf-8",
+        )
     else:
+        ports = interface
         path = path.with_suffix(".spice")
         path.write_text(f".subckt {integrated} {' '.join(ports)}\nXwrapped_project {' '.join(ports)} {source}\n.ends {integrated}\n", encoding="utf-8")
     return str(path)
