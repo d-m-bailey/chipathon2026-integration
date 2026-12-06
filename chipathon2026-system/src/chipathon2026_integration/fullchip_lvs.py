@@ -257,7 +257,9 @@ def _verilog_without_comments_or_strings(text: str) -> str:
     )
 
 
-def source_quality_flags(data: bytes, *, spice: bool) -> list[dict[str, str]]:
+def source_quality_flags(
+    data: bytes, *, spice: bool, standard_cell_library: str | None = None,
+) -> list[dict[str, str]]:
     """Return advisory source-quality findings for one downloaded LVS input."""
     text = data.decode("utf-8", errors="replace")
     if spice:
@@ -290,6 +292,30 @@ def source_quality_flags(data: bytes, *, spice: bool) -> list[dict[str, str]]:
                 "message": "Verilog contains a non-trivial continuous assignment",
             })
             break
+    if standard_cell_library:
+        cell_prefix = re.escape(standard_cell_library) + r"__"
+        instance = re.compile(
+            rf"(?is)(?<![\w$])(?P<cell>{cell_prefix}[A-Za-z_$][\w$]*)\s*"
+            rf"(?:#\s*\(.*?\)\s*)?"
+            rf"(?P<instance>[A-Za-z_$][\w$]*)(?:\s*\[[^]]+\])?\s*"
+            rf"\((?P<connections>.*?)\)\s*;"
+        )
+        for match in instance.finditer(clean):
+            connections = match.group("connections")
+            has_vdd = bool(re.search(r"(?i)(?<![\w$])\.VDD\s*\(", connections))
+            has_vss = bool(re.search(r"(?i)(?<![\w$])\.VSS\s*\(", connections))
+            if has_vdd and has_vss:
+                continue
+            missing = [name for name, present in (("VDD", has_vdd), ("VSS", has_vss)) if not present]
+            flags.append({
+                "code": "verilog_unpowered_standard_cell",
+                "message": (
+                    f"standard-cell instance {match.group('instance')} "
+                    f"({match.group('cell')}) has no explicit "
+                    + " and ".join(missing)
+                    + " port connection"
+                ),
+            })
     return flags
 
 
@@ -464,7 +490,15 @@ def _download_project(
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes(data)
         downloaded_paths.add(relative)
-        flags = source_quality_flags(data, spice=spice)
+        library = config.get("STD_CELL_LIBRARY")
+        flags = source_quality_flags(
+            data,
+            spice=spice,
+            standard_cell_library=(
+                library.strip() if isinstance(library, str) and library.strip()
+                else None
+            ),
+        )
         source_files.append({
             "repository_path": relative, "local_path": str(destination),
             "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),

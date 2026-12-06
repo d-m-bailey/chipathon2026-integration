@@ -1007,8 +1007,8 @@ project-relative saved path (including retained failed-project paths), or `none`
 no file was saved. The report is written for partial-success runs too; report-write
 failure makes the command fail. Progress logs remain separate from the report.
 Each record includes `lvs_config` and `export_control` lines with project-relative
-downloaded paths. Export control is `none` if undeclared and
-`NOT FOUND: filename` if declared but unavailable; such a download failure
+downloaded paths. Export control is `none` if undeclared and `NOT FOUND:
+filename` if declared but unavailable; such a download failure
 still fails the project. Failed records retain available paths, including
 relocated LVS configurations. Unread metadata uses `unknown`, invalid export
 declarations use `invalid: value`, and missing declared LVS configurations
@@ -1020,6 +1020,15 @@ Paths are relative to `data_root/TEAM` (or `TEAM_failed` for failed projects).
 A `Data root` header gives the data root relative to the report directory;
 shared export documents use `../export_control/filename`.
 The detailed report contract is specified in integration_spec.md section 19.3.
+
+The downloader performs advisory source-quality checks without failing the
+project. In addition to flagging layout-extracted SPICE and non-structural
+Verilog, use the project's `STD_CELL_LIBRARY` setting to recognize Verilog
+standard-cell instances named `<STD_CELL_LIBRARY>__*`. Every such instance
+must explicitly connect named `VDD` and `VSS` ports. Flag each instance missing
+either connection, and flag positional standard-cell instances because their
+supply connections cannot be verified. Store these findings in the source and
+project manifest records and include them in `download.report`.
 
 For every repository-list project, inspect the optional
 `project.export_control` key in `info.yaml`. When present, it must name one

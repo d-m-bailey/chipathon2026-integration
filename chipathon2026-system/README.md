@@ -260,7 +260,10 @@ shallow Git fetch, without using the GitHub REST or GraphQL API.
 The downloader also warns about SPICE sources whose first line says they were
 created from a Magic `.ext` file, and Verilog sources containing `always*`
 blocks or non-trivial continuous assignments. Simple net-alias `assign`
-statements are accepted as structural. Findings are retained in the JSON
+statements are accepted as structural. Using the project's `STD_CELL_LIBRARY`,
+it also warns for every standard-cell instance without explicit named `VDD`
+and `VSS` connections; positional standard-cell instances are unverifiable and
+are warned as well. Findings are retained in the JSON
 download manifest and `download.report`; they do not fail the project.
 
 The LVS runner calls `run_extract` first, checks merge shorts with

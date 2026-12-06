@@ -891,7 +891,12 @@ non-structural when comment/string-stripped source contains an `always`,
 `always_comb`, `always_ff`, or `always_latch` statement, or when a continuous
 `assign` right-hand side is not a single net reference (optionally with bit or
 part selects). Simple net-to-net alias assignments are structural and are not
-flagged. Print each finding as a warning, attach structured finding codes and
+flagged. For Verilog sources, use `STD_CELL_LIBRARY` from the project
+`lvs_config.json` to recognize instances whose cell name begins with
+`<STD_CELL_LIBRARY>__`. Require every such instance to have explicit named
+`.VDD(...)` and `.VSS(...)` connections. Flag each instance missing either
+connection; positional standard-cell connections are also flagged because
+their supply connectivity cannot be verified. Print each finding as a warning, attach structured finding codes and
 messages to the source and project records in the download manifest, and add a
 warning containing the repository-relative source path to `download.report`.
 Warnings do not move the project to the failed directory or stop other

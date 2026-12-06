@@ -337,6 +337,34 @@ def test_source_quality_flags_behavioral_verilog_but_allows_net_aliases():
     }
 
 
+def test_source_quality_flags_unpowered_standard_cells():
+    source = (
+        b"module top(input A, output Y, inout VDD, VSS);\n"
+        b"gf180mcu_fd_sc_mcu7t5v0__inv_1 powered "
+        b"(.I(A), .ZN(Y), .VDD(VDD), .VSS(VSS));\n"
+        b"gf180mcu_fd_sc_mcu7t5v0__buf_1 missing_vss "
+        b"(.I(A), .Z(Y), .VDD(VDD));\n"
+        b"gf180mcu_fd_sc_mcu7t5v0__and2_1 positional "
+        b"(A, A, Y, VDD, VSS);\n"
+        b"unrelated__cell ignored (.A(A));\n"
+        b"endmodule\n"
+    )
+
+    flags = source_quality_flags(
+        source, spice=False,
+        standard_cell_library="gf180mcu_fd_sc_mcu7t5v0",
+    )
+
+    assert [flag["code"] for flag in flags] == [
+        "verilog_unpowered_standard_cell",
+        "verilog_unpowered_standard_cell",
+    ]
+    assert "missing_vss" in flags[0]["message"]
+    assert "no explicit VSS port connection" in flags[0]["message"]
+    assert "positional" in flags[1]["message"]
+    assert "VDD and VSS" in flags[1]["message"]
+
+
 def test_normalizes_legacy_ppolyf_u_resistors_in_every_subcircuit():
     source = (
         ".subckt secondary_esd VDD to_gate ASIG5V VSS\n"
