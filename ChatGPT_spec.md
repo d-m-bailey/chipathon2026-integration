@@ -789,11 +789,13 @@ when another rectangle for that terminal remains.
 ## **24.1 Canonical user-block slot allocations**
 
 The repository-root `blocks.data` tab-separated table is the default
-authoritative source for DEF block variants. `Makefile.fullchip` provides a
-`BLOCK_DATA` override in both `Makefile.fullchip` and `Makefile.padframe`,
+authoritative source for DEF block variants. Both `Makefile.fullchip` and
+`Makefile.padframe` provide a `BLOCK_DATA` override,
 propagated at process startup through the
 `CHIPATHON_BLOCK_DATA` environment variable so every importing module uses the
-same selected table. Load `Blocks`, `Pin order`, `Placement`,
+same selected table. `BLOCK_DATA` is the sole public Make interface; the
+environment variable is an internal transport and incoming values shall not
+override the Makefile default. Load `Blocks`, `Pin order`, `Placement`,
 `width`, `height`, `Area`, and `block` at process startup, without hardcoded
 geometry fallbacks. Package the same table for installed commands.
 Padframe configuration and project DEF generation must use the same shared

@@ -19,8 +19,10 @@ make -f chipathon2026-system/Makefile.fullchip \
 ```
 
 `BLOCK_DATA` selects the block-variant TSV used for integration. It defaults
-to the repository-root `blocks.data`. Direct Python entry-point invocations can
-select the same table with the `CHIPATHON_BLOCK_DATA` environment variable.
+to the repository-root `blocks.data` and is the sole public Make interface for
+selecting the table. The Makefiles pass it to Python through an internal
+`CHIPATHON_BLOCK_DATA` environment variable; do not set that variable in Make
+invocations.
 The same override is accepted by `Makefile.padframe`, including its
 variant-qualified `project-def-<TEAM>/<VARIANT>` targets:
 

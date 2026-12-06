@@ -1274,8 +1274,9 @@ design as LVS-clean.
 Project DEF geometry and selectable variants are loaded from the repository-root
 `blocks.data` by default. `Makefile.fullchip` and `Makefile.padframe` shall
 expose a `BLOCK_DATA` override and pass it to the integration process before
-Python imports the block table. Direct entry-point execution may select the same file through the
-`CHIPATHON_BLOCK_DATA` environment variable. Digital projects first check width and height, falling back to
+Python imports the block table. `BLOCK_DATA` is the sole public Make interface;
+the internal environment variable used to transport it into Python shall not
+act as a second Make override. Digital projects first check width and height, falling back to
 measured bounding-box area strictly below 90% of usable `Area` only when
 dimensions do not fit. Pin capacity always applies; other block types retain
 dimension checks only. Endpoint requirements and minimum-area selection
