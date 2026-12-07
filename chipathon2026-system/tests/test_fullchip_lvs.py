@@ -288,6 +288,9 @@ def _write_inputs(tmp_path: Path, *, conflict: bool = False):
             "LVS_SPICE_FILES": [""],
             "LVS_NOFLATTEN": ["gf180mcu_fd_ip_sram__sram256x8m8wm1"],
             "EXTRACT_FLATGLOB": ["macro*", "*global_macro*", f"{team}__ready*"],
+            "EXTRACT_CREATE_SUBCUT": ["created", "*global_created*"],
+            "EXTRACT_ABSTRACT": ["abstract", "*global_abstract*"],
+            "LVS_FLATTEN": ["flattened", "*global_flattened*"],
             "NETGEN_SETUP": "$UPRJ_ROOT/lvs/setup.tcl",
             "CUSTOM_BOOLEAN": False,
             "EMPTY_SETTING": "",
@@ -593,11 +596,24 @@ def test_generates_hierarchical_configs_and_renamed_top_wrapper(tmp_path: Path):
     assert fragment["A01_ROOT"] == str((data / "A01").resolve())
     assert fragment["LVS_VERILOG_FILES"] == ["$A01_ROOT/verilog/top.v"]
     assert fragment["LVS_NOFLATTEN"] == [
-        "gf180mcu_fd_ip_sram__sram256x8m8wm1"
+        "gf180mcu_fd_ip_sram__sram256x8m8wm1",
+        "A01__gf180mcu_fd_ip_sram__sram256x8m8wm1",
     ]
     assert fragment["EXTRACT_FLATGLOB"] == [
-        "A01__macro*", "*global_macro*", "A01__A01__ready*",
-        "A01__sram256*", "A01__fixed_macro*", "A01__nested_macro*",
+        "macro*", "A01__macro*", "*global_macro*",
+        "A01__ready*", "A01__A01__ready*",
+        "sram256*", "A01__sram256*",
+        "fixed_macro*", "A01__fixed_macro*",
+        "nested_macro*", "A01__nested_macro*",
+    ]
+    assert fragment["EXTRACT_CREATE_SUBCUT"] == [
+        "created", "A01__created", "*global_created*",
+    ]
+    assert fragment["EXTRACT_ABSTRACT"] == [
+        "abstract", "A01__abstract", "*global_abstract*",
+    ]
+    assert fragment["LVS_FLATTEN"] == [
+        "flattened", "A01__flattened", "*global_flattened*",
     ]
     assert fragment["INCLUDE_CONFIGS"] == [
         "$LVS_ROOT/tech/$PDK/lvs_config.sram.json"

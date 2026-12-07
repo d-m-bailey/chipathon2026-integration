@@ -31,9 +31,12 @@ LFS_BATCH_ROOT = "https://github.com"
 LFS_VERSION = "https://git-lfs.github.com/spec/v1"
 DEPRECATED_SOURCE_KEY = "LVS_SPICE_FILES_TO_FIX"
 SOURCE_KEYS = ("LVS_SPICE_FILES", "LVS_VERILOG_FILES")
+PROJECT_CELL_PATTERN_KEYS = (
+    "EXTRACT_FLATGLOB", "EXTRACT_CREATE_SUBCUT", "EXTRACT_ABSTRACT",
+    "LVS_FLATTEN", "LVS_NOFLATTEN",
+)
 LIST_KEYS = (
-    "EXTRACT_FLATGLOB", "EXTRACT_ABSTRACT", "EXTRACT_CREATE_SUBCUT",
-    "LVS_FLATTEN", "LVS_NOFLATTEN", "LVS_IGNORE", *SOURCE_KEYS,
+    *PROJECT_CELL_PATTERN_KEYS, "LVS_IGNORE", *SOURCE_KEYS,
 )
 VARIABLE_RE = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
 
@@ -717,6 +720,14 @@ def _namespace_project_flatglob(value: str, team: str) -> str:
     return prefix + value
 
 
+def _project_cell_pattern_values(value: str, team: str) -> list[str]:
+    """Emit a standalone pattern and its integrated project namespace form."""
+    value = value.strip()
+    if value.startswith("*"):
+        return [value]
+    return [value, _namespace_project_flatglob(value, team)]
+
+
 def _included_project_flatglobs(
     config: dict[str, Any], config_path: Path, *, team: str, team_root: Path,
     lvs_root: Path, pdk_root: Path, pdk: str,
@@ -1177,28 +1188,31 @@ def generate_lvs_configs(
                     _rewrite_source(value, original, team, team_root)
                     if key in SOURCE_KEYS else value
                 )
-                if key == "EXTRACT_FLATGLOB":
-                    new_value = _namespace_project_flatglob(new_value, team)
-                if key == "LVS_SPICE_FILES" and new_value.startswith(f"${team_upper}_ROOT/"):
-                    relative = new_value.split("/", 1)[1]
-                    original_source = team_root / relative
-                    _prepared_source, transformation = _prepare_lvs_source(
-                        original_source, sources_dir / team / relative,
-                    )
-                    participant_sources.add(original_source.resolve())
-                    if transformation is not None:
-                        source_transformations.append({"team": team, **transformation})
-                        new_value = (
-                            f"$LVS_BUILD_ROOT/sources/{team}/"
-                            f"{PurePosixPath(relative).as_posix()}"
+                expanded_values = (
+                    _project_cell_pattern_values(new_value, team)
+                    if key in PROJECT_CELL_PATTERN_KEYS else [new_value]
+                )
+                for new_value in expanded_values:
+                    if key == "LVS_SPICE_FILES" and new_value.startswith(f"${team_upper}_ROOT/"):
+                        relative = new_value.split("/", 1)[1]
+                        original_source = team_root / relative
+                        _prepared_source, transformation = _prepare_lvs_source(
+                            original_source, sources_dir / team / relative,
                         )
-                if new_value not in rewritten:
-                    rewritten.append(new_value)
-                if key in SOURCE_KEYS:
-                    if new_value.startswith(f"${team_upper}_ROOT/"):
-                        local_sources.append(team_root / new_value.split("/", 1)[1])
-                    elif new_value.startswith("$LVS_BUILD_ROOT/"):
-                        local_sources.append(output_root / new_value.split("/", 1)[1])
+                        participant_sources.add(original_source.resolve())
+                        if transformation is not None:
+                            source_transformations.append({"team": team, **transformation})
+                            new_value = (
+                                f"$LVS_BUILD_ROOT/sources/{team}/"
+                                f"{PurePosixPath(relative).as_posix()}"
+                            )
+                    if new_value not in rewritten:
+                        rewritten.append(new_value)
+                    if key in SOURCE_KEYS:
+                        if new_value.startswith(f"${team_upper}_ROOT/"):
+                            local_sources.append(team_root / new_value.split("/", 1)[1])
+                        elif new_value.startswith("$LVS_BUILD_ROOT/"):
+                            local_sources.append(output_root / new_value.split("/", 1)[1])
             if rewritten:
                 fragment[key] = rewritten
             else:

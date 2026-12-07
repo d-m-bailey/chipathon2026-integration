@@ -321,10 +321,12 @@ scalar settings, including `TOP_SOURCE`, `TOP_LAYOUT`, and `LAYOUT_FILE`, so
 they can be used for separate project extraction checks. Team-root references
 are rewritten locally. When these files are included by the chip configuration,
 the chip's later top-level scalar declarations remain authoritative.
-Non-global `EXTRACT_FLATGLOB` entries are scoped to the integrated project
-namespace: `macro*` becomes `<TEAM>__macro*`, and an already prefixed pattern
-receives the prefix again to match GDS integration. Only patterns beginning
-with `*` remain unchanged.
+For `EXTRACT_FLATGLOB`, `EXTRACT_CREATE_SUBCUT`, `EXTRACT_ABSTRACT`,
+`LVS_FLATTEN`, and `LVS_NOFLATTEN`, each non-global project cell pattern is
+emitted both unchanged for standalone testing and with the integrated project
+namespace. For example, `macro*` emits `macro*` and `<TEAM>__macro*`. An
+already prefixed pattern receives the prefix again for its integrated form.
+Only patterns beginning with `*` remain single and unchanged.
 Concrete `EXTRACT_FLATGLOB` entries from recursively included LVS
 configurations are copied into the derived project configuration before this
 prefixing step. Leading-wildcard entries from includes are not copied, and no

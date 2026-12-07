@@ -2073,15 +2073,17 @@ The derived project files act as hierarchical source/configuration fragments;
 the generated chip-level file owns the final integrated layout and top-cell
 settings.
 
-When generating a derived project configuration, namespace each nonempty
-`EXTRACT_FLATGLOB` entry that does not begin with `*` by prepending the
-integrated project-cell prefix `<TEAM>__`, even when the entry already begins
-with that text, because layout integration applies the namespace prefix
-unconditionally. Entries beginning with `*` remain unchanged as explicitly
-global patterns. Thus `macro*` for project `A01` becomes `A01__macro*`,
-`A01__macro*` becomes `A01__A01__macro*`, and `*macro*` remains unchanged.
-This prevents ordinary project flatten patterns from matching another
-project's cells.
+When generating a derived project configuration, expand every nonempty entry
+in `EXTRACT_FLATGLOB`, `EXTRACT_CREATE_SUBCUT`, `EXTRACT_ABSTRACT`,
+`LVS_FLATTEN`, and `LVS_NOFLATTEN` that does not begin with `*`. Emit the
+original entry first so the same derived configuration remains usable for
+standalone project testing, followed by a second entry with the integrated
+project-cell prefix `<TEAM>__`. Add the prefix even when the original already
+begins with that text, because layout integration applies the namespace prefix
+unconditionally. Entries beginning with `*` remain single, unchanged global
+patterns. Thus `macro*` for project `A01` emits both `macro*` and
+`A01__macro*`; `A01__macro*` emits `A01__macro*` and
+`A01__A01__macro*`; and `*macro*` remains unchanged.
 
 Before applying that namespace transformation, recursively inspect every
 configuration named by the project's `INCLUDE_CONFIGS`. Resolve included
