@@ -264,6 +264,13 @@ def _write_inputs(tmp_path: Path, *, conflict: bool = False):
         project_gds = data / team / "gds" / f"{source_top}.gds"
         project_gds.parent.mkdir()
         project_gds.write_bytes(b"project-gds")
+        if team == "B02":
+            relative_gds = (
+                data / team / "designs/libs/core_analog" / source_top
+                / f"{source_top}.gds"
+            )
+            relative_gds.parent.mkdir(parents=True)
+            relative_gds.write_bytes(b"project-gds")
         (data / team / "info.yaml").write_text(
             "project:\n  lvs_config: remote/config/lvs_config.json\n", encoding="utf-8"
         )
@@ -273,7 +280,10 @@ def _write_inputs(tmp_path: Path, *, conflict: bool = False):
             "STD_CELL_LIBRARY": "gf180mcu_fd_sc_mcu7t5v0",
             "TOP_SOURCE": source_top,
             "TOP_LAYOUT": source_top,
-            "LAYOUT_FILE": f"./gds/{source_top}.gds",
+            "LAYOUT_FILE": (
+                f"./gds/{source_top}.gds" if team == "A01"
+                else f"designs/libs/core_analog/{source_top}/{source_top}.gds"
+            ),
             "LVS_VERILOG_FILES": ["$UPRJ_ROOT/verilog/top.v"],
             "LVS_SPICE_FILES": [""],
             "LVS_NOFLATTEN": ["gf180mcu_fd_ip_sram__sram256x8m8wm1"],
@@ -600,6 +610,12 @@ def test_generates_hierarchical_configs_and_renamed_top_wrapper(tmp_path: Path):
     assert fragment["TOP_SOURCE"] == "core"
     assert fragment["TOP_LAYOUT"] == "core"
     assert fragment["LAYOUT_FILE"] == "$A01_ROOT/gds/core.gds"
+    b02_fragment = json.loads(
+        (output / "configs/B02_lvs_config.json").read_text(encoding="utf-8")
+    )
+    assert b02_fragment["LAYOUT_FILE"] == (
+        "$B02_ROOT/designs/libs/core_analog/B02_core/B02_core.gds"
+    )
     wrapper = output / "wrappers/A01.v"
     assert "module A01_core (a);" in wrapper.read_text(encoding="utf-8")
     assert len(manifest["wrappers"]) == 1
