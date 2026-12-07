@@ -104,7 +104,7 @@ def _require_block(block: str) -> tuple[str, ...]:
     block = block.upper()
     if block in UNFINALIZED_BLOCKS:
         raise NotFinalizedError(
-            f"block {block} slot ordering is explicitly listed as not finalized in ChatGPT_spec.md"
+            f"block {block} slot ordering is explicitly listed as not finalized in integration_spec.md"
         )
     try:
         return tuple(BLOCK_SLOTS[block])

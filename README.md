@@ -1,8 +1,14 @@
-# PADRING - a padring generator for ASICs
+# Chipathon 2026 Integration System
 
-This repo also includes the specifications and programs used to create def files for chipathon2026 projects based on their individual pin allocations.
+This repository implements project-data acquisition and audit, padframe and
+project-DEF generation, full-chip integration, structural netlist generation,
+fill, and device-level LVS for the 2026 SSCS Chipathon. The YosysHQ padring
+generator remains a component of the integration flow.
 
-See specs.md, the input to ChatGPT.
+The sole normative requirements are in [integration_spec.md](integration_spec.md).
+README files provide operational guidance only.
+
+## Padring generator
 
 
 Based on

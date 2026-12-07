@@ -1,4 +1,4 @@
-# GF180 I/O LEFs required by the current ChatGPT_spec.md io_type map.
+# GF180 I/O LEFs required by the current integration_spec.md io_type map.
 PADRING_LEFS := \
   --lef $(TECH_PDK)/libs.ref/gf180mcu_fd_io/lef/gf180mcu_fd_io__cor.lef \
   --lef $(TECH_PDK)/libs.ref/gf180mcu_fd_io/lef/gf180mcu_fd_io__fill5.lef \

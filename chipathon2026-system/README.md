@@ -1,9 +1,10 @@
-# Chipathon 2026 Padframe Integration System
+# Chipathon 2026 Integration System
 
-Python implementation recreated from the live `ChatGPT_spec.md` in
-`d-m-bailey/padring_chipathon2026` on branch `chipathon2026`.
+The sole normative requirements are defined by the repository-level
+[`integration_spec.md`](../integration_spec.md). This README is operational
+documentation only.
 
-The separate full-chip subsystem defined by `integration_spec.md` combines
+The full-chip subsystem combines
 canonical project DEF/GDS artifacts and one newly generated chip-wide padring.
 Its entry point is `chipathon-fullchip`, with a Makefile wrapper:
 
@@ -92,7 +93,7 @@ fill-free `<chip>_lvs` cell so Magic does not process dummy fill.
   ```
   The audit implementation and KLayout helper are in
   `chipathon2026-system/scripts/`; the authoritative requirements are in
-  section 32 of the repository-level `ChatGPT_spec.md`.
+  Part III section 32 of the repository-level `integration_spec.md`.
 
 ## Important strictness
 
@@ -482,8 +483,8 @@ pip install -e '.[dev]'
 pytest
 ```
 
-See `SPEC_GAPS.md` before treating any B-E block, package mapping, transform, or
-power-polarity behavior as finalized.
+See Part III section 30 of `integration_spec.md` for the requirements that
+remain intentionally unresolved.
 
 ## Block geometry
 
