@@ -95,6 +95,33 @@ def _rewrite_project_root(value: Any, team_upper: str) -> Any:
     return value
 
 
+def _rewrite_project_layout_file(
+    value: Any, config: dict[str, Any], team_upper: str,
+) -> Any:
+    """Make a participant-relative LAYOUT_FILE explicit in a derived config."""
+    if not isinstance(value, str):
+        return _rewrite_project_root(value, team_upper)
+    resolved = resolve_json_variables(config).get("LAYOUT_FILE", value)
+    if not isinstance(resolved, str):
+        return _rewrite_project_root(value, team_upper)
+    candidate = resolved.strip().replace("${UPRJ_ROOT}", "$UPRJ_ROOT")
+    if candidate.startswith("./") or (
+        candidate and not candidate.startswith(("/", "$"))
+    ):
+        candidate = "$UPRJ_ROOT/" + candidate.removeprefix("./")
+    if not candidate.startswith("$UPRJ_ROOT/"):
+        return _rewrite_project_root(value, team_upper)
+    relative = candidate.removeprefix("$UPRJ_ROOT/")
+    if VARIABLE_RE.search(relative):
+        raise ConfigError(
+            f"unresolved variable in project LAYOUT_FILE: {value!r}"
+        )
+    path = PurePosixPath(relative)
+    if path.is_absolute() or ".." in path.parts or not relative:
+        raise ConfigError(f"unsafe repository LAYOUT_FILE path: {value!r}")
+    return f"${team_upper}_ROOT/{relative}"
+
+
 def load_repo_list(path: Path) -> dict[str, Repository]:
     result: dict[str, Repository] = {}
     for lineno, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
@@ -1125,7 +1152,11 @@ def generate_lvs_configs(
         root_key = f"{team_upper}_ROOT"
         fragment: dict[str, Any] = {root_key: portable_path(team_root)}
         fragment.update({
-            key: _rewrite_project_root(value, team_upper)
+            key: (
+                _rewrite_project_layout_file(value, original, team_upper)
+                if key == "LAYOUT_FILE"
+                else _rewrite_project_root(value, team_upper)
+            )
             for key, value in original.items()
             if key != root_key and _nonempty_setting(value)
         })

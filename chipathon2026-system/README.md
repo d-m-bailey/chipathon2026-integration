@@ -231,7 +231,8 @@ name, including generated team-prefixed wrapper tops.
 Derived per-project configurations preserve all nonempty project settings,
 including unknown extension settings and standalone `TOP_SOURCE`, `TOP_LAYOUT`,
 and `LAYOUT_FILE` selectors. Each file begins with its own `<TEAM>_ROOT`
-definition. Project-root variables are not duplicated in the chip-level
+definition. Repository-relative layout values such as `./TopFinal.gds` are
+made explicit as `$<TEAM>_ROOT/TopFinal.gds` in the derived file. Project-root variables are not duplicated in the chip-level
 configuration or generated LVS environment; the chip's later scalar selectors
 remain authoritative after processing project includes.
 After downloading participant data and building the integrated chip, run

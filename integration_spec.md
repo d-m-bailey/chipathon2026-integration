@@ -2099,6 +2099,12 @@ reference in a preserved setting is rewritten to the corresponding
 project-local `<TEAM>_ROOT`; only source-list paths are subject to local-file
 existence validation.
 
+In a derived project configuration, normalize `LAYOUT_FILE` values beginning
+with `./` (and bare repository-relative values) to an explicit
+`$<TEAM>_ROOT/...` path. Resolve project scalar variables before applying this
+normalization. For example, project `B29` converts `./TopFinal.gds` to
+`$B29_ROOT/TopFinal.gds`. The downloaded configuration remains unchanged.
+
 #### 19.5 Integrated top-level configuration
 
 Generate an authoritative chip-specific configuration at

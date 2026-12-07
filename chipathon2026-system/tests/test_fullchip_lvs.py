@@ -273,7 +273,7 @@ def _write_inputs(tmp_path: Path, *, conflict: bool = False):
             "STD_CELL_LIBRARY": "gf180mcu_fd_sc_mcu7t5v0",
             "TOP_SOURCE": source_top,
             "TOP_LAYOUT": source_top,
-            "LAYOUT_FILE": f"$UPRJ_ROOT/gds/{source_top}.gds",
+            "LAYOUT_FILE": f"./gds/{source_top}.gds",
             "LVS_VERILOG_FILES": ["$UPRJ_ROOT/verilog/top.v"],
             "LVS_SPICE_FILES": [""],
             "LVS_NOFLATTEN": ["gf180mcu_fd_ip_sram__sram256x8m8wm1"],
