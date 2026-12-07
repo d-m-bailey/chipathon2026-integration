@@ -536,6 +536,22 @@ def test_download_summary_lists_failures_and_elapsed_time(capsys, tmp_path: Path
 
 def test_generates_hierarchical_configs_and_renamed_top_wrapper(tmp_path: Path):
     integration, data, integrated, output, lvs_root = _write_inputs(tmp_path)
+    included = lvs_root / "tech/gf180mcuD/lvs_config.sram.json"
+    included.write_text(json.dumps({
+        "EXTRACT_FLATGLOB": ["$SRAM_MACRO", "fixed_macro*", "*global_from_include*"],
+        "INCLUDE_CONFIGS": ["nested.json"],
+    }), encoding="utf-8")
+    (included.parent / "nested.json").write_text(json.dumps({
+        "EXTRACT_FLATGLOB": ["$NESTED_MACRO", "*nested_global*"],
+    }), encoding="utf-8")
+    a01_config_path = data / "A01/remote/config/lvs_config.json"
+    a01_config = json.loads(a01_config_path.read_text(encoding="utf-8"))
+    a01_config.update({
+        "SRAM_MACRO": "sram256*",
+        "NESTED_MACRO": "nested_macro*",
+        "INCLUDE_CONFIGS": ["$LVS_ROOT/tech/$PDK/lvs_config.sram.json"],
+    })
+    a01_config_path.write_text(json.dumps(a01_config), encoding="utf-8")
     manifest = generate_lvs_configs(
         integration, data, integrated, output, lvs_root, tmp_path / "pdks", "gf180mcuD"
     )
@@ -571,7 +587,12 @@ def test_generates_hierarchical_configs_and_renamed_top_wrapper(tmp_path: Path):
     ]
     assert fragment["EXTRACT_FLATGLOB"] == [
         "A01__macro*", "*global_macro*", "A01__A01__ready*",
+        "A01__sram256*", "A01__fixed_macro*", "A01__nested_macro*",
     ]
+    assert fragment["INCLUDE_CONFIGS"] == [
+        "$LVS_ROOT/tech/$PDK/lvs_config.sram.json"
+    ]
+    assert top["EXTRACT_FLATGLOB"] == [""]
     assert fragment["STD_CELL_LIBRARY"] == "gf180mcu_fd_sc_mcu7t5v0"
     assert fragment["NETGEN_SETUP"] == "$A01_ROOT/lvs/setup.tcl"
     assert fragment["CUSTOM_BOOLEAN"] is False

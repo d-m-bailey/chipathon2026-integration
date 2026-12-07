@@ -323,6 +323,10 @@ Non-global `EXTRACT_FLATGLOB` entries are scoped to the integrated project
 namespace: `macro*` becomes `<TEAM>__macro*`, and an already prefixed pattern
 receives the prefix again to match GDS integration. Only patterns beginning
 with `*` remain unchanged.
+Concrete `EXTRACT_FLATGLOB` entries from recursively included LVS
+configurations are copied into the derived project configuration before this
+prefixing step. Leading-wildcard entries from includes are not copied, and no
+project flatglob entries are copied to the chip-level configuration.
 Generated Verilog wrappers for renamed project top cells preserve source port
 directions, signedness, and packed bus ranges instead of converting every port
 to a scalar `inout`.

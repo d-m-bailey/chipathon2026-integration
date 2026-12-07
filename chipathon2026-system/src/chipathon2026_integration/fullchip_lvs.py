@@ -690,6 +690,79 @@ def _namespace_project_flatglob(value: str, team: str) -> str:
     return prefix + value
 
 
+def _included_project_flatglobs(
+    config: dict[str, Any], config_path: Path, *, team: str, team_root: Path,
+    lvs_root: Path, pdk_root: Path, pdk: str,
+) -> list[str]:
+    """Collect concrete flatglob entries from recursively included configs."""
+    collected: list[str] = []
+
+    def resolve_include(value: str, parent: Path) -> Path:
+        roots = {
+            "LVS_ROOT": str(lvs_root.resolve()),
+            "PDK_ROOT": str(pdk_root.resolve()),
+            "PDK": pdk,
+            "UPRJ_ROOT": str(team_root.resolve()),
+            f"{team.upper()}_ROOT": str(team_root.resolve()),
+            "HOME": str(Path.home()),
+        }
+
+        def replace(match: re.Match[str]) -> str:
+            name = match.group(1) or match.group(2)
+            return roots.get(name, match.group(0))
+
+        resolved = VARIABLE_RE.sub(replace, value.strip())
+        unresolved = [match.group(1) or match.group(2) for match in VARIABLE_RE.finditer(resolved)]
+        if unresolved:
+            raise ConfigError(
+                f"{team}: unresolved variable(s) in included LVS configuration "
+                f"{value!r}: {', '.join(sorted(set(unresolved)))}"
+            )
+        path = Path(resolved).expanduser()
+        return path if path.is_absolute() else parent.parent / path
+
+    def visit(
+        context: dict[str, Any], current: dict[str, Any], path: Path,
+        stack: tuple[Path, ...],
+    ) -> None:
+        resolved_context = resolve_json_variables(
+            context, uprj_root=str(team_root.resolve())
+        )
+        for include_value in _as_list(
+            (
+                resolved_context.get("INCLUDE_CONFIGS")
+                if "INCLUDE_CONFIGS" in current else None
+            ),
+            "INCLUDE_CONFIGS",
+        ):
+            if not include_value.strip():
+                continue
+            include_path = resolve_include(include_value, path).resolve()
+            if include_path in stack:
+                chain = " -> ".join(str(item) for item in (*stack, include_path))
+                raise ConfigError(f"{team}: cyclic INCLUDE_CONFIGS chain: {chain}")
+            included = load_lvs_config(include_path)
+            combined = dict(context)
+            combined.update(included)
+            resolved_included = resolve_json_variables(
+                combined, uprj_root=str(team_root.resolve())
+            )
+            for value in _as_list(
+                (
+                    resolved_included.get("EXTRACT_FLATGLOB")
+                    if "EXTRACT_FLATGLOB" in included else None
+                ),
+                "EXTRACT_FLATGLOB",
+            ):
+                value = value.strip()
+                if value and not value.startswith("*") and value not in collected:
+                    collected.append(value)
+            visit(combined, included, include_path, (*stack, include_path))
+
+    visit(config, config, config_path.resolve(), (config_path.resolve(),))
+    return collected
+
+
 def _source_definitions(path: Path) -> list[tuple[str, str]]:
     text = path.read_text(encoding="utf-8", errors="replace")
     definitions = [(match.group(1), "verilog") for match in re.finditer(r"(?im)^\s*module\s+([\\A-Za-z_][\\\w$]*)", text)]
@@ -1056,9 +1129,15 @@ def generate_lvs_configs(
             for key, value in original.items()
             if key != root_key and _nonempty_setting(value)
         })
+        included_flatglobs = _included_project_flatglobs(
+            original, lvs_path, team=team, team_root=team_root,
+            lvs_root=lvs_root, pdk_root=pdk_root, pdk=pdk,
+        )
         local_sources: list[Path] = []
         for key in LIST_KEYS:
             values = _as_list(original.get(key), key)
+            if key == "EXTRACT_FLATGLOB":
+                values.extend(included_flatglobs)
             rewritten = []
             for value in values:
                 if not value.strip():

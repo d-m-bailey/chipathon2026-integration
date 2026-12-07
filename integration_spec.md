@@ -2083,6 +2083,15 @@ global patterns. Thus `macro*` for project `A01` becomes `A01__macro*`,
 This prevents ordinary project flatten patterns from matching another
 project's cells.
 
+Before applying that namespace transformation, recursively inspect every
+configuration named by the project's `INCLUDE_CONFIGS`. Resolve included
+configuration values using the active project scalar context. Copy each
+included `EXTRACT_FLATGLOB` entry that does not begin with `*` into the derived
+project configuration, preserving include order and suppressing duplicates;
+then apply the same `<TEAM>__` transformation to those copied entries. Do not
+copy leading-`*` entries from included configurations. Never copy included
+flatglob entries into the integrated chip-level LVS configuration.
+
 Derived project configurations preserve every nonempty original setting,
 including recognized and unrecognized scalar, list, boolean, numeric, and
 object-valued settings. Empty settings may be omitted. Any `UPRJ_ROOT`

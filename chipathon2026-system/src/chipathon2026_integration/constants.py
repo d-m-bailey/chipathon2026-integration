@@ -3,7 +3,7 @@
 SPEC_REPOSITORY = "d-m-bailey/chipathon2026-integration"
 SPEC_BRANCH = "chipathon2026"
 SPEC_PATH = "integration_spec.md"
-SPEC_BLOB_SHA = "18fdcc0193274236530debc431e72f742ea038b8"
+SPEC_BLOB_SHA = "61de005fce29f50889bebc26443c2d394343a8c9"
 
 GF180_IO_REPOSITORY = "google/globalfoundries-pdk-libs-gf180mcu_fd_io"
 GF180_IO_COMMIT = "2aeec51ea2824b6cc0b396acfc39f4535f40b23a"
