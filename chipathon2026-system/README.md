@@ -318,6 +318,10 @@ scalar settings, including `TOP_SOURCE`, `TOP_LAYOUT`, and `LAYOUT_FILE`, so
 they can be used for separate project extraction checks. Team-root references
 are rewritten locally. When these files are included by the chip configuration,
 the chip's later top-level scalar declarations remain authoritative.
+Non-global `EXTRACT_FLATGLOB` entries are scoped to the integrated project
+namespace: `macro*` becomes `<TEAM>__macro*`, and an already prefixed pattern
+receives the prefix again to match GDS integration. Only patterns beginning
+with `*` remain unchanged.
 Generated Verilog wrappers for renamed project top cells preserve source port
 directions, signedness, and packed bus ranges instead of converting every port
 to a scalar `inout`.

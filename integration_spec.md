@@ -1079,6 +1079,16 @@ The derived project files act as hierarchical source/configuration fragments;
 the generated chip-level file owns the final integrated layout and top-cell
 settings.
 
+When generating a derived project configuration, namespace each nonempty
+`EXTRACT_FLATGLOB` entry that does not begin with `*` by prepending the
+integrated project-cell prefix `<TEAM>__`, even when the entry already begins
+with that text, because layout integration applies the namespace prefix
+unconditionally. Entries beginning with `*` remain unchanged as explicitly
+global patterns. Thus `macro*` for project `A01` becomes `A01__macro*`,
+`A01__macro*` becomes `A01__A01__macro*`, and `*macro*` remains unchanged.
+This prevents ordinary project flatten patterns from matching another
+project's cells.
+
 Derived project configurations preserve every nonempty original setting,
 including recognized and unrecognized scalar, list, boolean, numeric, and
 object-valued settings. Empty settings may be omitted. Any `UPRJ_ROOT`

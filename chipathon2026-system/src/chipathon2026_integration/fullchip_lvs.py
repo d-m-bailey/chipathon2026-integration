@@ -681,6 +681,15 @@ def _rewrite_source(value: str, config: dict[str, Any], team: str, team_root: Pa
     return f"${team.upper()}_ROOT/{relative}"
 
 
+def _namespace_project_flatglob(value: str, team: str) -> str:
+    """Limit an ordinary project flatglob to its integrated cell namespace."""
+    value = value.strip()
+    prefix = f"{team.upper()}__"
+    if value.startswith("*"):
+        return value
+    return prefix + value
+
+
 def _source_definitions(path: Path) -> list[tuple[str, str]]:
     text = path.read_text(encoding="utf-8", errors="replace")
     definitions = [(match.group(1), "verilog") for match in re.finditer(r"(?im)^\s*module\s+([\\A-Za-z_][\\\w$]*)", text)]
@@ -1058,6 +1067,8 @@ def generate_lvs_configs(
                     _rewrite_source(value, original, team, team_root)
                     if key in SOURCE_KEYS else value
                 )
+                if key == "EXTRACT_FLATGLOB":
+                    new_value = _namespace_project_flatglob(new_value, team)
                 if key == "LVS_SPICE_FILES" and new_value.startswith(f"${team_upper}_ROOT/"):
                     relative = new_value.split("/", 1)[1]
                     original_source = team_root / relative

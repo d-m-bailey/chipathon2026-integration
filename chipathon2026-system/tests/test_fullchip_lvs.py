@@ -277,6 +277,7 @@ def _write_inputs(tmp_path: Path, *, conflict: bool = False):
             "LVS_VERILOG_FILES": ["$UPRJ_ROOT/verilog/top.v"],
             "LVS_SPICE_FILES": [""],
             "LVS_NOFLATTEN": ["gf180mcu_fd_ip_sram__sram256x8m8wm1"],
+            "EXTRACT_FLATGLOB": ["macro*", "*global_macro*", f"{team}__ready*"],
             "NETGEN_SETUP": "$UPRJ_ROOT/lvs/setup.tcl",
             "CUSTOM_BOOLEAN": False,
             "EMPTY_SETTING": "",
@@ -567,6 +568,9 @@ def test_generates_hierarchical_configs_and_renamed_top_wrapper(tmp_path: Path):
     assert fragment["LVS_VERILOG_FILES"] == ["$A01_ROOT/verilog/top.v"]
     assert fragment["LVS_NOFLATTEN"] == [
         "gf180mcu_fd_ip_sram__sram256x8m8wm1"
+    ]
+    assert fragment["EXTRACT_FLATGLOB"] == [
+        "A01__macro*", "*global_macro*", "A01__A01__ready*",
     ]
     assert fragment["STD_CELL_LIBRARY"] == "gf180mcu_fd_sc_mcu7t5v0"
     assert fragment["NETGEN_SETUP"] == "$A01_ROOT/lvs/setup.tcl"

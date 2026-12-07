@@ -1088,6 +1088,12 @@ Treat extraction settings such as `LVS_NOFLATTEN`, `LVS_FLATTEN`,
 `EXTRACT_FLATGLOB`, `EXTRACT_ABSTRACT`, and `LVS_IGNORE` as cell names or
 patterns, not source-file paths. Apply file existence and root rewriting only
 to `LVS_SPICE_FILES` and `LVS_VERILOG_FILES`.
+In derived integration configurations, prepend `<TEAM>__` to every nonempty
+`EXTRACT_FLATGLOB` entry that does not begin with `*`, including entries that
+already contain the team prefix, because GDS integration prefixes those cell
+names again. Preserve leading-`*` entries unchanged as explicit global
+patterns. This scopes ordinary project patterns to the cell namespace applied
+during GDS integration and prevents cross-project matches.
 Derived project LVS configurations preserve all nonempty original settings,
 including settings not recognized by the integration program and standalone
 selectors `TOP_SOURCE`, `TOP_LAYOUT`, and `LAYOUT_FILE`, so each generated
