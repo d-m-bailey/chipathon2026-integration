@@ -1239,7 +1239,13 @@ def generate_lvs_configs(
         if len(top_definitions) != 1:
             raise ConfigError(f"{team}: expected exactly one source definition for {source_top}, found {len(top_definitions)}")
         if source_top != integrated_top:
-            wrapper = Path(_write_wrapper(wrappers_dir / team, integrated_top, source_top, local_sources))
+            try:
+                wrapper = Path(_write_wrapper(
+                    wrappers_dir / team, integrated_top, source_top,
+                    local_sources,
+                ))
+            except ConfigError as exc:
+                raise ConfigError(f"{team}: {exc}") from exc
             wrappers.append({"team": team, "source_top": source_top, "integrated_top": integrated_top,
                              "path": str(wrapper), "sha256": file_sha256(wrapper)})
             (all_verilog if wrapper.suffix == ".v" else all_spice).append(str(wrapper.resolve()))

@@ -645,6 +645,23 @@ def test_generates_hierarchical_configs_and_renamed_top_wrapper(tmp_path: Path):
     assert 'export SIGNOFF_ROOT="$HOME/signoff/demo"' in env_text
 
 
+def test_renamed_top_wrapper_error_identifies_project(tmp_path: Path):
+    integration, data, integrated, output, lvs_root = _write_inputs(tmp_path)
+    (data / "A01/verilog/top.v").write_text(
+        "module core(a, VDD);\n  input a;\nendmodule\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(
+        ConfigError,
+        match=r"A01: core: cannot determine Verilog declaration for port\(s\): VDD",
+    ):
+        generate_lvs_configs(
+            integration, data, integrated, output, lvs_root,
+            tmp_path / "pdks", "gf180mcuD",
+        )
+
+
 def test_cross_project_nonstandard_definition_conflict_is_fatal(tmp_path: Path):
     integration, data, integrated, output, lvs_root = _write_inputs(tmp_path, conflict=True)
     with pytest.raises(ConfigError, match="shared: A01, B02"):

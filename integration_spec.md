@@ -2180,6 +2180,8 @@ mapping are recorded in the LVS manifest.  Failure to find exactly one source
 definition for the expected project top is an error. Match the complete
 Verilog module or SPICE subcircuit identifier; a subordinate name beginning
 with the top name, such as `E03_macro` for top `E03`, is not a top definition.
+Every wrapper-generation error must begin with the affected project team code
+before identifying the source module or subcircuit and the specific problem.
 
 #### 19.7 Cross-project source-name validation
 
