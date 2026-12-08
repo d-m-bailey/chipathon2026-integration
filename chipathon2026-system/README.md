@@ -327,10 +327,11 @@ emitted both unchanged for standalone testing and with the integrated project
 namespace. For example, `macro*` emits `macro*` and `<TEAM>__macro*`. An
 already prefixed pattern receives the prefix again for its integrated form.
 Only patterns beginning with `*` remain single and unchanged.
-Concrete `EXTRACT_FLATGLOB` entries from recursively included LVS
-configurations are copied into the derived project configuration before this
-prefixing step. Leading-wildcard entries from includes are not copied, and no
-project flatglob entries are copied to the chip-level configuration.
+Project `INCLUDE_CONFIGS` are recursively flattened into the derived project
+configuration: lists are concatenated in include order, later scalars replace
+earlier scalars, and active scalar substitutions in lists are preserved. The
+derived file omits `INCLUDE_CONFIGS` because it is self-contained. No flattened
+project settings are copied directly to the chip-level configuration.
 Generated Verilog wrappers for renamed project top cells preserve source port
 directions, signedness, and packed bus ranges instead of converting every port
 to a scalar `inout`.

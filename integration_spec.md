@@ -2085,14 +2085,18 @@ patterns. Thus `macro*` for project `A01` emits both `macro*` and
 `A01__macro*`; `A01__macro*` emits `A01__macro*` and
 `A01__A01__macro*`; and `*macro*` remains unchanged.
 
-Before applying that namespace transformation, recursively inspect every
-configuration named by the project's `INCLUDE_CONFIGS`. Resolve included
-configuration values using the active project scalar context. Copy each
-included `EXTRACT_FLATGLOB` entry that does not begin with `*` into the derived
-project configuration, preserving include order and suppressing duplicates;
-then apply the same `<TEAM>__` transformation to those copied entries. Do not
-copy leading-`*` entries from included configurations. Never copy included
-flatglob entries into the integrated chip-level LVS configuration.
+Before applying that namespace transformation, recursively flatten every
+configuration named by the project's `INCLUDE_CONFIGS` into the derived
+project configuration. Process keys and includes in source order. Concatenate
+list settings in that order, including leading-wildcard entries; for scalar,
+boolean, numeric, and object settings, a later value replaces an earlier one.
+Resolve list values using the scalar context active at the point they are
+processed so repeated shared includes can select different cells. Detect
+include cycles. Omit `INCLUDE_CONFIGS` from the derived project configuration
+after flattening because it is then self-contained. Apply the original-plus-
+`<TEAM>__` expansion above to the flattened project-cell pattern lists. Never
+copy project settings into the integrated chip-level LVS configuration; that
+file includes only the generated self-contained project configurations.
 
 Derived project configurations preserve every nonempty original setting,
 including recognized and unrecognized scalar, list, boolean, numeric, and

@@ -728,12 +728,49 @@ def _project_cell_pattern_values(value: str, team: str) -> list[str]:
     return [value, _namespace_project_flatglob(value, team)]
 
 
-def _included_project_flatglobs(
+def _flatten_project_lvs_config(
     config: dict[str, Any], config_path: Path, *, team: str, team_root: Path,
     lvs_root: Path, pdk_root: Path, pdk: str,
-) -> list[str]:
-    """Collect concrete flatglob entries from recursively included configs."""
-    collected: list[str] = []
+) -> dict[str, Any]:
+    """Flatten ordered INCLUDE_CONFIGS into one self-contained project config."""
+    flattened: dict[str, Any] = {}
+
+    def resolve_active(value: Any, resolving: tuple[str, ...] = ()) -> Any:
+        if isinstance(value, list):
+            return [resolve_active(item, resolving) for item in value]
+        if isinstance(value, dict):
+            return {key: resolve_active(item, resolving) for key, item in value.items()}
+        if not isinstance(value, str):
+            return value
+
+        def replace(match: re.Match[str]) -> str:
+            name = match.group(1) or match.group(2)
+            if name not in flattened:
+                return match.group(0)
+            if name in resolving:
+                chain = " -> ".join((*resolving, name))
+                raise ConfigError(f"{team}: cyclic scalar reference: {chain}")
+            replacement = resolve_active(flattened[name], (*resolving, name))
+            if isinstance(replacement, (list, dict)):
+                raise ConfigError(
+                    f"{team}: ${name} in included configuration refers to "
+                    "a non-scalar value"
+                )
+            if replacement is None:
+                return ""
+            if isinstance(replacement, bool):
+                return "true" if replacement else "false"
+            return str(replacement)
+
+        current = value
+        for _ in range(100):
+            updated = VARIABLE_RE.sub(replace, current)
+            if updated == current:
+                return current
+            current = updated
+        raise ConfigError(
+            f"{team}: too many substitutions while flattening {value!r}"
+        )
 
     def resolve_include(value: str, parent: Path) -> Path:
         roots = {
@@ -749,7 +786,7 @@ def _included_project_flatglobs(
             name = match.group(1) or match.group(2)
             return roots.get(name, match.group(0))
 
-        resolved = VARIABLE_RE.sub(replace, value.strip())
+        resolved = VARIABLE_RE.sub(replace, str(resolve_active(value)).strip())
         unresolved = [match.group(1) or match.group(2) for match in VARIABLE_RE.finditer(resolved)]
         if unresolved:
             raise ConfigError(
@@ -759,46 +796,42 @@ def _included_project_flatglobs(
         path = Path(resolved).expanduser()
         return path if path.is_absolute() else parent.parent / path
 
-    def visit(
-        context: dict[str, Any], current: dict[str, Any], path: Path,
-        stack: tuple[Path, ...],
-    ) -> None:
-        resolved_context = resolve_json_variables(
-            context, uprj_root=str(team_root.resolve())
-        )
-        for include_value in _as_list(
-            (
-                resolved_context.get("INCLUDE_CONFIGS")
-                if "INCLUDE_CONFIGS" in current else None
-            ),
-            "INCLUDE_CONFIGS",
-        ):
-            if not include_value.strip():
+    def visit(current: dict[str, Any], path: Path, stack: tuple[Path, ...]) -> None:
+        _reject_deprecated_sources(current)
+        for key, value in current.items():
+            if key == "INCLUDE_CONFIGS":
+                for include_value in _as_list(
+                    resolve_active(value), "INCLUDE_CONFIGS"
+                ):
+                    include_path = resolve_include(include_value, path).resolve()
+                    if include_path in stack:
+                        chain = " -> ".join(
+                            str(item) for item in (*stack, include_path)
+                        )
+                        raise ConfigError(
+                            f"{team}: cyclic INCLUDE_CONFIGS chain: {chain}"
+                        )
+                    included = load_lvs_config(include_path)
+                    visit(included, include_path, (*stack, include_path))
                 continue
-            include_path = resolve_include(include_value, path).resolve()
-            if include_path in stack:
-                chain = " -> ".join(str(item) for item in (*stack, include_path))
-                raise ConfigError(f"{team}: cyclic INCLUDE_CONFIGS chain: {chain}")
-            included = load_lvs_config(include_path)
-            combined = dict(context)
-            combined.update(included)
-            resolved_included = resolve_json_variables(
-                combined, uprj_root=str(team_root.resolve())
-            )
-            for value in _as_list(
-                (
-                    resolved_included.get("EXTRACT_FLATGLOB")
-                    if "EXTRACT_FLATGLOB" in included else None
-                ),
-                "EXTRACT_FLATGLOB",
-            ):
-                value = value.strip()
-                if value and not value.startswith("*") and value not in collected:
-                    collected.append(value)
-            visit(combined, included, include_path, (*stack, include_path))
+            if isinstance(value, list):
+                resolved = resolve_active(value)
+                previous = flattened.get(key)
+                if previous is None:
+                    flattened[key] = list(resolved)
+                elif isinstance(previous, list):
+                    previous.extend(resolved)
+                else:
+                    raise ConfigError(
+                        f"{team}: {key} changes from scalar to list while "
+                        "flattening LVS configurations"
+                    )
+            else:
+                flattened[key] = value
 
-    visit(config, config, config_path.resolve(), (config_path.resolve(),))
-    return collected
+    root_path = config_path.resolve()
+    visit(config, root_path, (root_path,))
+    return flattened
 
 
 def _source_definitions(path: Path) -> list[tuple[str, str]]:
@@ -1150,9 +1183,12 @@ def generate_lvs_configs(
     for request in chip.projects:
         team, team_upper = request.team, request.team.upper()
         _info_path, lvs_path, _gds_path = resolve_project_data(data_root, team)
-        original = load_lvs_config(lvs_path)
-        _reject_deprecated_sources(original)
         team_root = data_root / team
+        downloaded_config = load_lvs_config(lvs_path)
+        original = _flatten_project_lvs_config(
+            downloaded_config, lvs_path, team=team, team_root=team_root,
+            lvs_root=lvs_root, pdk_root=pdk_root, pdk=pdk,
+        )
         library = original.get("STD_CELL_LIBRARY")
         if isinstance(library, str) and library:
             standard_libraries.add(library)
@@ -1171,15 +1207,9 @@ def generate_lvs_configs(
             for key, value in original.items()
             if key != root_key and _nonempty_setting(value)
         })
-        included_flatglobs = _included_project_flatglobs(
-            original, lvs_path, team=team, team_root=team_root,
-            lvs_root=lvs_root, pdk_root=pdk_root, pdk=pdk,
-        )
         local_sources: list[Path] = []
         for key in LIST_KEYS:
             values = _as_list(original.get(key), key)
-            if key == "EXTRACT_FLATGLOB":
-                values.extend(included_flatglobs)
             rewritten = []
             for value in values:
                 if not value.strip():

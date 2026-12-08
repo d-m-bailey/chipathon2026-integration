@@ -553,9 +553,13 @@ def test_generates_hierarchical_configs_and_renamed_top_wrapper(tmp_path: Path):
     included.write_text(json.dumps({
         "EXTRACT_FLATGLOB": ["$SRAM_MACRO", "fixed_macro*", "*global_from_include*"],
         "INCLUDE_CONFIGS": ["nested.json"],
+        "EXTRACT_ABSTRACT": ["included_abstract"],
+        "LVS_IGNORE": ["included_ignore"],
+        "INCLUDED_SCALAR": "included_value",
     }), encoding="utf-8")
     (included.parent / "nested.json").write_text(json.dumps({
         "EXTRACT_FLATGLOB": ["$NESTED_MACRO", "*nested_global*"],
+        "LVS_FLATTEN": ["nested_flatten"],
     }), encoding="utf-8")
     a01_config_path = data / "A01/remote/config/lvs_config.json"
     a01_config = json.loads(a01_config_path.read_text(encoding="utf-8"))
@@ -604,20 +608,24 @@ def test_generates_hierarchical_configs_and_renamed_top_wrapper(tmp_path: Path):
         "A01__ready*", "A01__A01__ready*",
         "sram256*", "A01__sram256*",
         "fixed_macro*", "A01__fixed_macro*",
+        "*global_from_include*",
         "nested_macro*", "A01__nested_macro*",
+        "*nested_global*",
     ]
     assert fragment["EXTRACT_CREATE_SUBCUT"] == [
         "created", "A01__created", "*global_created*",
     ]
     assert fragment["EXTRACT_ABSTRACT"] == [
         "abstract", "A01__abstract", "*global_abstract*",
+        "included_abstract", "A01__included_abstract",
     ]
     assert fragment["LVS_FLATTEN"] == [
         "flattened", "A01__flattened", "*global_flattened*",
+        "nested_flatten", "A01__nested_flatten",
     ]
-    assert fragment["INCLUDE_CONFIGS"] == [
-        "$LVS_ROOT/tech/$PDK/lvs_config.sram.json"
-    ]
+    assert fragment["LVS_IGNORE"][-1] == "included_ignore"
+    assert fragment["INCLUDED_SCALAR"] == "included_value"
+    assert "INCLUDE_CONFIGS" not in fragment
     assert top["EXTRACT_FLATGLOB"] == [""]
     assert fragment["STD_CELL_LIBRARY"] == "gf180mcu_fd_sc_mcu7t5v0"
     assert fragment["NETGEN_SETUP"] == "$A01_ROOT/lvs/setup.tcl"
