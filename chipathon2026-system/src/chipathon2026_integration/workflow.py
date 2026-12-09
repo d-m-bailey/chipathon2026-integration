@@ -84,16 +84,21 @@ def execute(args) -> None:
     chip_entries = config.get('chips')
     if not isinstance(chip_entries, list) or not chip_entries:
         raise ValueError('chips must be a nonempty list of config references')
+    base_override = config.get('base_chip')
+    if base_override is not None:
+        if not isinstance(base_override, str) or not base_override.strip():
+            raise ValueError('base_chip must be a nonempty path')
+        base_override = (config_path.parent / base_override).resolve()
     chips = []
     referenced_hashes = {}
     for entry in chip_entries:
         if not isinstance(entry, dict) or set(entry) != {'config'}:
             raise ValueError('Each chips entry must contain only config; name and projects come from the chip YAML')
         chip_path = (config_path.parent / entry['config']).resolve()
-        chip = load_chip_request(chip_path)
+        chip = load_chip_request(chip_path, base_chip_override=base_override)
         if any(existing['name'] == chip.name for existing in chips):
             raise ValueError(f'Duplicate chip name: {chip.name}')
-        chips.append(dict(config=str(chip_path), name=chip.name,
+        chips.append(dict(config=str(chip_path), name=chip.name, base_chip=str(chip.base_chip.path),
                           projects=[project.team for project in chip.projects]))
         for path in (chip_path, chip.base_chip.path):
             referenced_hashes[str(path)] = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -185,18 +190,21 @@ def execute(args) -> None:
             if teams - covered:
                 raise ValueError(f'Selected paths have no chip mapping: {sorted(teams - covered)}')
             for chip in affected:
-                values.update(chip=chip['name'], chip_config=str((config_path.parent / chip['config']).resolve()))
+                values.update(chip=chip['name'], chip_config=str((config_path.parent / chip['config']).resolve()),
+                              base_chip=chip['base_chip'])
                 commands(config, 'integrate', values, run, state)
             # Complete individual validation before any top-level checks.
             for chip in affected:
-                values.update(chip=chip['name'], chip_config=str((config_path.parent / chip['config']).resolve()))
+                values.update(chip=chip['name'], chip_config=str((config_path.parent / chip['config']).resolve()),
+                              base_chip=chip['base_chip'])
                 for team in sorted(teams.intersection(chip['projects'])):
                     values['team'] = team
                     commands(config, 'project_drc', values, run, state)
                     commands(config, 'project_lvs', values, run, state)
                 values.pop('team', None)
             for chip in affected:
-                values.update(chip=chip['name'], chip_config=str((config_path.parent / chip['config']).resolve()))
+                values.update(chip=chip['name'], chip_config=str((config_path.parent / chip['config']).resolve()),
+                              base_chip=chip['base_chip'])
                 commands(config, 'top_drc', values, run, state)
                 commands(config, 'top_lvs', values, run, state)
             if snapshot(staging) != state['staged_hashes']:

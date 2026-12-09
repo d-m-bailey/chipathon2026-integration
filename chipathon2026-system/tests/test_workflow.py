@@ -239,3 +239,23 @@ def test_missing_environment_fails_before_commands(tmp_path, monkeypatch):
     monkeypatch.delenv('PDK_ROOT', raising=False)
     assert invoke('prepare') == 1
     assert not (tmp_path / 'order').exists()
+
+
+def test_workflow_base_chip_override_used_for_discovery_and_integration(tmp_path):
+    run, invoke = setup(tmp_path)
+    chip_path = tmp_path / 'chip.yaml'
+    chip = yaml.safe_load(chip_path.read_text())
+    chip['base_chip'] = '/missing/original/base.yaml'
+    chip_path.write_text(yaml.safe_dump(chip))
+    path = tmp_path / 'workflow.yaml'
+    config = yaml.safe_load(path.read_text())
+    config['base_chip'] = 'base_chip.yaml'
+    config['commands']['integrate'][0].extend(['--base-chip', '{base_chip}'])
+    path.write_text(yaml.safe_dump(config))
+    assert invoke('prepare') == 0
+    (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml']}))
+    assert invoke('stage') == 0
+    assert invoke('build') == 0
+    state = json.loads((run / 'state.json').read_text())
+    assert state['steps']['integrate-chip--0']['argv'][-2:] == [
+        '--base-chip', str(tmp_path / 'base_chip.yaml')]

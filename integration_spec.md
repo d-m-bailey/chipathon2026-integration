@@ -2823,3 +2823,11 @@ fail before executing any commands. Expansion preserves argument boundaries
 and performs no shell evaluation. Expanded commands participate in the run
 configuration identity; changing referenced environment values invalidates
 resume. The example uses `PDK_ROOT` and `PDK` for all PDK arguments.
+
+Workflow YAML accepts a top-level `base_chip` path to override the base-chip
+reference in every listed chip configuration. Relative paths resolve against
+the workflow YAML directory; absolute paths are accepted. The same override
+must be used during chip discovery and integration. Command templates expose
+the effective absolute `{base_chip}` path for each chip; the integration
+command passes it as `--base-chip`. The effective base-chip contents participate
+in the run identity. When omitted, each chip YAML's base-chip reference applies.

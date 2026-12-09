@@ -3,6 +3,8 @@
 # Overridable roots: absolute or relative to this YAML file.
 data_root: data
 staging_root: integration-data
+# Shared base-chip definition; relative to this workflow YAML or absolute.
+base_chip: base_chip.yaml
 chips:
   - config: example_chip.yaml
 commands:
@@ -16,7 +18,7 @@ commands:
     # Use an editable package install so bundled source-tree resources resolve.
     # Padring and LVS tools default to the command package's repository/build.
     # PDK_ROOT and PDK come from the invoking environment.
-    - [chipathon-fullchip, '{chip_config}',
+    - [chipathon-fullchip, '{chip_config}', --base-chip, '{base_chip}',
        --data-root, '{staging_root}', --project-root, '{run_root}/padframes',
        --output-root, '{run_root}/integrated',
        --lvs-output-root, '{run_root}/integrated/lvs',

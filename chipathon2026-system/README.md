@@ -617,3 +617,13 @@ Both `$VAR` and `${VAR}` expand in command arguments. Missing or empty values
 fail before commands run. Values remain single arguments, including paths
 containing spaces; no shell evaluation is performed. Changing referenced
 environment values requires a new run directory.
+
+Set the shared base-chip definition in `workflow.yaml`, for example:
+
+```yaml
+base_chip: chipathon2026_gf180mcu_202609.yaml
+```
+
+Relative paths resolve against `workflow.yaml`; absolute paths also work. This
+overrides the chip YAML references during discovery and integration. The example
+integration command passes `--base-chip '{base_chip}'` so both stages agree.
