@@ -685,8 +685,21 @@ selected projects, backup directories, and export documents outside its chip
 configurations. They do not cause a missing-chip-mapping error. Only affected
 chips listed by that workflow are integrated and checked.
 
-The example's `commands.integrate` first runs `chipathon-build-project-defs`
-for all projects in the affected chip, then `chipathon-fullchip`. Both use
+The example's `commands.project_defs` runs `chipathon-build-project-defs`
+before the staging audit; `commands.integrate` runs `chipathon-fullchip` after
+the audit passes. Both use
 `{run_root}/padframes`, the staged data, and the same base-chip/block-table
 settings. If you copied an older workflow example, add the DEF-generation
-command before assembly; changing workflow configuration requires a new run.
+command under `project_defs`; changing workflow configuration requires a new run.
+
+`commands.project_defs` now runs after staged files are applied and before the
+staging audit. Canonical DEF/interface artifacts remain in `{run_root}/padframes`
+even if pin/text mismatches fail that audit. Use them to correct project
+interfaces, then rerun staging. Chip assembly still requires audit success.
+Move the `chipathon-build-project-defs` command from an older workflow's
+`integrate` list into `project_defs`; older integrate entries are also recognized
+for pre-audit generation.
+
+Integration-driven `chipathon-build-project-defs` generates only the exact
+team/variant pairs in the chip YAML (for example `A43/ACV`), using qualified
+Make targets. It does not generate every fitting variant for each team.

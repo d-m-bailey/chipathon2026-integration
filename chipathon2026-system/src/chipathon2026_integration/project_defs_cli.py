@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -15,7 +16,7 @@ REPOSITORY_ROOT = SYSTEM_ROOT.parent
 
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        description="Generate canonical project DEFs for every project in an integration YAML"
+        description="Generate only the project/block-variant DEF pairs listed in an integration YAML"
     )
     p.add_argument("integration_yaml", type=Path)
     p.add_argument("--base-chip", type=Path)
@@ -40,6 +41,8 @@ def build_command(args: argparse.Namespace, teams: list[str]) -> list[str]:
         args.make_program,
         "-f", str(SYSTEM_ROOT / "Makefile.padframe"),
         *[f"project-def-{team}" for team in teams],
+        *([f"BLOCK_DATA={os.environ['CHIPATHON_BLOCK_DATA']}"]
+          if os.environ.get("CHIPATHON_BLOCK_DATA") else []),
         f"DATA_ROOT={args.data_root}",
         f"OUTPUT_DIR={args.output_dir}",
         f"TEMPLATE={args.template}",
@@ -58,7 +61,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     try:
         chip = load_chip_request(args.integration_yaml, base_chip_override=args.base_chip)
-        teams = list(dict.fromkeys(project.team for project in chip.projects))
+        teams = list(dict.fromkeys(f"{project.team}/{project.variant}" for project in chip.projects))
         if not teams:
             raise IntegrationError("integration YAML contains no projects")
         print(f"Generating project DEFs for {len(teams)} project(s): {', '.join(teams)}")

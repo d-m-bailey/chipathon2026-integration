@@ -204,6 +204,21 @@ def interactive_selection(state: dict, data: Path, staging: Path, run: Path) -> 
 def audit_staging(config: dict, staging: Path, run: Path, state: dict, values: dict) -> None:
     if snapshot(staging) != state['staged_hashes']:
         raise ValueError('Staged inputs changed before audit')
+    defs_config = dict(config)
+    defs_config['commands'] = dict(config['commands'])
+    if 'project_defs' not in defs_config['commands']:
+        legacy = [command for command in config['commands'].get('integrate', [])
+                  if 'chipathon-build-project-defs' in command]
+        if legacy:
+            defs_config['commands']['project_defs'] = legacy
+    if defs_config['commands'].get('project_defs'):
+        selected = {name.split('/')[0] for name in state.get('selected', [])}
+        for chip in config['chips']:
+            if (selected.intersection(chip['projects']) or
+                    (not selected and any((staging / team).is_dir() for team in chip['projects']))):
+                commands(defs_config, 'project_defs',
+                         {**values, 'chip': chip['name'], 'chip_config': chip['config'],
+                          'base_chip': chip['base_chip']}, run, state)
     from .lvs import load_lvs_config, resolve_json_variables, normalize_repo_path, get_layout_file
     report = run / 'staging.report'
     lines = [f'Data root: {staging}']

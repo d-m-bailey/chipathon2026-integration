@@ -507,7 +507,7 @@ def test_example_generates_project_defs_before_chip_assembly():
     from chipathon2026_integration.fullchip_cli import parser as chip_parser
     path = Path(__file__).resolve().parents[1] / 'examples/workflow.yaml'
     config = yaml.safe_load(path.read_text())
-    commands = config['commands']['integrate']
+    commands = config['commands']['project_defs'] + config['commands']['integrate']
     assert commands[0][2] == 'chipathon-build-project-defs'
     assert commands[1][2] == 'chipathon-fullchip'
     values = dict(chip_config='/work/chip.yaml', base_chip='/work/base.yaml',
@@ -521,3 +521,36 @@ def test_example_generates_project_defs_before_chip_assembly():
     assert defs.data_root == chip.data_root
     assert defs.base_chip == chip.base_chip
     assert commands[0][1] == commands[1][1] == 'CHIPATHON_BLOCK_DATA={block_data}'
+
+
+def test_project_defs_created_before_failing_staging_audit(tmp_path):
+    run, invoke = setup(tmp_path)
+    path = tmp_path / 'workflow.yaml'
+    config = yaml.safe_load(path.read_text())
+    config['commands']['project_defs'] = [[sys.executable, '-c',
+        'from pathlib import Path; Path("canonical.def").write_text("interface")']]
+    config['commands']['staging_audit'] = [[sys.executable, '-c',
+        'from pathlib import Path; assert Path("canonical.def").exists(); raise SystemExit(3)']]
+    path.write_text(yaml.safe_dump(config))
+    assert invoke('prepare') == 0
+    (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml']}))
+    assert invoke('stage') == 1
+    assert (tmp_path / 'canonical.def').read_text() == 'interface'
+    assert 'integrate' not in (tmp_path / 'order').read_text()
+    state = json.loads((run / 'state.json').read_text())
+    assert state['steps']['project_defs-chip--0']['returncode'] == 0
+    assert state['steps']['staging_audit---0']['returncode'] == 3
+
+
+def test_project_def_cli_requests_only_integration_variants(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from chipathon2026_integration import project_defs_cli as cli
+    monkeypatch.setattr(cli, 'load_chip_request', lambda *args, **kwargs: SimpleNamespace(
+        projects=[SimpleNamespace(team='A43', variant='ACV'), SimpleNamespace(team='A20', variant='BH')]))
+    called = []
+    monkeypatch.setattr(cli.subprocess, 'run', lambda argv, **kwargs: called.append(argv))
+    monkeypatch.setenv('CHIPATHON_BLOCK_DATA', str(tmp_path / 'custom.blocks'))
+    assert cli.main(['chip.yaml']) == 0
+    targets = [value for value in called[0] if value.startswith('project-def-')]
+    assert targets == ['project-def-A43/ACV', 'project-def-A20/BH']
+    assert f'BLOCK_DATA={tmp_path / "custom.blocks"}' in called[0]

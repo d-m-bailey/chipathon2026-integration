@@ -2915,3 +2915,21 @@ data, effective base chip, block table, PDK, and padframes directory consumed
 by `chipathon-fullchip`. Generate all projects referenced by that chip, not
 only projects selected in the current staging attempt. Generation failure
 stops chip assembly. The example includes both commands in `commands.integrate`.
+
+Canonical project DEF generation runs after staging applies approved files
+and before the staging audit. Configure it under `commands.project_defs`;
+invoke it for affected chips using staged inputs and the effective chip/base
+configuration. Retain generated artifacts even when the subsequent audit
+fails, so participants can use the interface to correct pin/text mismatches.
+Integration remains gated on audit success. Generation is resumable and its
+results are invalidated when staged hashes change. This supersedes generation
+only during build; older integrate sequences containing the project-DEF
+command are also recognized for pre-audit generation.
+
+For integration-driven canonical DEF generation, request exactly the
+project/block-variant pairs listed in the integration YAML, such as
+`A43/ACV`. `chipathon-build-project-defs` invokes the corresponding
+`project-def-<team>/<variant>` Make targets instead of unqualified team
+targets that generate all fitting variants. Forward `CHIPATHON_BLOCK_DATA`
+to Make's `BLOCK_DATA` setting so generation uses the same selected table.
+Standalone unqualified project DEF targets retain their existing behavior.
