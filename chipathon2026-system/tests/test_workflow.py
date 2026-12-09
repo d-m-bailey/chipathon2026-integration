@@ -419,3 +419,52 @@ def test_staged_download_report_is_not_a_candidate_or_review_guard(tmp_path):
     assert invoke('stage') == 0
     assert (staging / 'download.report').read_text() == 'previous operational report'
     assert (staging / 'A01/info.yaml').read_text() == 'new'
+
+
+def test_restage_refreshes_diffs_preserves_backups_and_invalidates_checks(tmp_path, monkeypatch):
+    run, invoke = setup(tmp_path)
+    assert invoke('prepare') == 0
+    (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml']}))
+    assert invoke('stage') == 0
+    assert invoke('build') == 0
+    (tmp_path / 'data/A01/info.yaml').write_text('new revision')
+    answers = iter(['r', 'y'])
+    monkeypatch.setattr('builtins.input', lambda prompt: next(answers))
+    assert invoke('stage') == 0
+    assert (tmp_path / 'integration-data/A01/info.yaml').read_text() == 'new revision'
+    assert (run / 'staging-before-2/A01/info.yaml').read_text() == 'new'
+    assert (run / 'selection-1.json').exists()
+    assert (run / 'selection-2.json').exists()
+    state = json.loads((run / 'state.json').read_text())
+    assert 'status' not in state
+    assert state['invalidated_results']
+    assert not any(key.startswith('integrate-') for key in state['steps'])
+    assert invoke('build') == 0
+    assert (tmp_path / 'order').read_text().splitlines().count('integrate') == 2
+
+
+def test_restage_skipped_files_are_prompted_again(tmp_path, monkeypatch):
+    run, invoke = setup(tmp_path)
+    assert invoke('prepare') == 0
+    answers = iter(['s'])
+    monkeypatch.setattr('builtins.input', lambda prompt: next(answers))
+    assert invoke('stage') == 0
+    (tmp_path / 'data/A01/info.yaml').write_text('latest candidate')
+    answers = iter(['r', 'y'])
+    monkeypatch.setattr('builtins.input', lambda prompt: next(answers))
+    assert invoke('stage') == 0
+    assert (tmp_path / 'integration-data/A01/info.yaml').read_text() == 'latest candidate'
+
+
+def test_files_changed_during_restage_review_are_rejected(tmp_path, monkeypatch):
+    run, invoke = setup(tmp_path)
+    assert invoke('prepare') == 0
+    answers = iter(['r', 'y'])
+    def answer(prompt):
+        reply = next(answers)
+        if reply == 'y':
+            (tmp_path / 'data/A01/info.yaml').write_text('changed during confirmation')
+        return reply
+    monkeypatch.setattr('builtins.input', answer)
+    assert invoke('stage') == 1
+    assert not (tmp_path / 'integration-data').exists()

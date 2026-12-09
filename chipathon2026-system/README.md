@@ -562,7 +562,8 @@ chipathon-workflow build --config workflow.yaml --run runs/20261209-1
 
 Staging records exact approved relative file paths, including approved
 removals, in `selection.json`. A nonempty manually prepared selection remains
-supported; use `--interactive` to review it again. Override `data_root` and `staging_root` in the workflow YAML to
+supported for the first attempt with unchanged reviewed inputs. Subsequent
+attempts always prompt again. Override `data_root` and `staging_root` in the workflow YAML to
 choose download and staging directories; their defaults are `data` and
 `integration-data`. Both accept absolute paths or paths relative to that YAML.
 Run records must be outside both configured roots. Staging
@@ -665,7 +666,16 @@ After copying selected files, `stage` audits the actual staging tree. Its
 your locally maintained LVS configurations. The example's `staging_audit`
 command writes `staging-audit.csv` with `--strict`; output also appears in
 `staging_audit---0.log`. Failed audits block integration while retaining the
-staged files and backup. Rerun `stage` or `build` to retry the audit without
-copying files again. Existing workflow YAMLs fall back to their audit command
+staged files and backup. Use `build` to retry the audit directly, or `stage` to review current
+differences again before retrying. Existing workflow YAMLs fall back to their audit command
 with the download report/CSV placeholders replaced by staging equivalents;
 add the explicit `staging_audit` section from the example for custom commands.
+
+Rerun the same `stage` command to review current differences again, including
+previously skipped files and newly changed downloads. After the first staging
+attempt, previous selections are never applied automatically. Each attempt
+retains `selection-N.json`; applied attempts retain separate backups under
+`staging-before` and `staging-before-N`. Changes to staged inputs invalidate
+prior audit/integration/check results, whose logs and step records are archived.
+When no differences remain, staging reports that and retries a failed audit
+or reuses a successful audit with unchanged inputs.

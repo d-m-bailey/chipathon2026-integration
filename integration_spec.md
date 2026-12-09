@@ -2886,3 +2886,16 @@ Exclude them from both sides of change selection. Staging ignores such entries
 in older prepared change records, and candidate review guards do not compare
 those operational download files. Existing staged operational files remain
 untouched by participant staging.
+
+Each repeated `stage` invocation refreshes candidate and staging hashes and
+recomputes current participant-file differences. Earlier staging completion
+does not bypass review. Repeated staging always prompts for current choices;
+previous selections are not automatically reapplied. Preserve each attempt's
+selection as `selection-N.json`, and preserve each applied attempt's backup
+separately (`staging-before`, then `staging-before-N`). Hash checks immediately
+before copying protect against changes during review. Changing staged inputs
+invalidates prior staging audits, integrations and project/top-level checks;
+archive their step records and logs and rerun them against the new hashes.
+If no differences remain, report that and reuse a successful staging audit
+only when staged inputs are unchanged. This supersedes the earlier audit-only
+behavior for repeated stage invocations.

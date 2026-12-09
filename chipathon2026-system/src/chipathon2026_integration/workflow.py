@@ -248,6 +248,32 @@ def audit_staging(config: dict, staging: Path, run: Path, state: dict, values: d
         raise ValueError('Staging audit modified staged inputs')
 
 
+def record_stage_attempt(run: Path, state: dict, record: dict) -> int:
+    attempts = state.setdefault('stage_attempts', [])
+    number = len(attempts) + 1
+    path = run / f'selection-{number}.json'
+    save(path, record)
+    attempts.append({'number': number, 'selection': str(path), 'files': record['files']})
+    return number
+
+
+def invalidate_staging_results(run: Path, state: dict) -> None:
+    stale = {key: value for key, value in state['steps'].items()
+             if not key.startswith(('download-', 'audit-'))}
+    if stale:
+        histories = state.setdefault('invalidated_results', [])
+        archive = run / f'results-before-stage-{len(histories) + 1}'
+        archive.mkdir()
+        for value in stale.values():
+            log = Path(value.get('log', ''))
+            if log.is_file():
+                shutil.copy2(log, archive / log.name)
+        save(archive / 'steps.json', stale)
+        histories.append(str(archive))
+        state['steps'] = {key: value for key, value in state['steps'].items() if key not in stale}
+    state.pop('status', None)
+
+
 def execute(args) -> None:
     config_path = args.config.resolve()
     config = yaml.safe_load(config_path.read_text())
@@ -345,26 +371,46 @@ def execute(args) -> None:
             save(run / 'selection.json', {'files': []})
             print('Preparation complete. Run stage to review projects interactively.')
         elif args.action == 'stage':
-            # Older prepared runs may include staged operational files as deletions.
-            state['changes'] = {name: change for name, change in state['changes'].items()
-                                if participant_path(name)}
-            if state.get('staged_hashes') is not None:
-                audit_staging(config, staging, run, state, values)
+            if 'candidates' not in state:
+                raise ValueError('Run prepare before staging')
+            repeated = state.get('staged_hashes') is not None or bool(state.get('stage_attempts'))
+            previous_staged = state.get('staged_hashes')
+            baseline = snapshot(staging)
+            current = {name: digest for name, digest in snapshot(data).items() if participant_path(name)}
+            review_changed = current != state['candidates'] or baseline != state['baseline']
+            state.update(candidates=current, baseline=baseline,
+                         changes={name: {'candidate': current.get(name), 'staged': baseline.get(name)}
+                                  for name in sorted(current.keys() | baseline.keys())
+                                  if participant_path(name) and current.get(name) != baseline.get(name)})
+            # Refresh repository dates for each new review.
+            state['repository_updates'] = {}
+            if previous_staged is not None and baseline != previous_staged:
+                invalidate_staging_results(run, state)
+                external = {name for name in baseline.keys() | previous_staged.keys()
+                            if participant_path(name) and baseline.get(name) != previous_staged.get(name)}
+                state['selected'] = sorted(set(state.get('selected', [])) | external)
+                state['staged_hashes'] = baseline
+            save(state_path, state)
+            if not state['changes']:
+                print('No file differences remain.')
+                if staging.is_dir():
+                    state['staged_hashes'] = baseline
+                    state.setdefault('selected', [])
+                    save(state_path, state)
+                    audit_staging(config, staging, run, state, values)
                 return
-            if snapshot(staging) != state['baseline']:
-                raise ValueError('Staging changed since review; prepare a new run')
-            # Check all reviewed candidates before showing differences or taking approvals.
-            current = snapshot(data)
-            for name, change in state['changes'].items():
-                if current.get(name) != change['candidate']:
-                    raise ValueError(f'Candidate changed since review: {name}')
             selection_path = run / 'selection.json'
             record = json.loads(selection_path.read_text()) if selection_path.exists() else {'files': []}
             record['files'] = [name for name in record.get('files', []) if participant_path(name)]
-            if args.interactive or not record.get('files'):
+            if repeated or review_changed or args.interactive or not record.get('files'):
                 record = interactive_selection(state, data, staging, run)
                 if not record['files']:
                     print('No files selected; staging unchanged.')
+                    if not record.get('cancelled'):
+                        record_stage_attempt(run, state, record)
+                        save(state_path, state)
+                        if previous_staged is not None:
+                            audit_staging(config, staging, run, state, values)
                     return
             selection = record['files']
             if not selection or len(selection) != len(set(selection)):
@@ -378,7 +424,12 @@ def execute(args) -> None:
                 source = data / name
                 if source.is_symlink() or (hashlib.sha256(source.read_bytes()).hexdigest() if source.exists() else None) != expected:
                     raise ValueError(f'Candidate changed since review: {name}')
-            shutil.copytree(staging, run / 'staging-before', dirs_exist_ok=False) if staging.exists() else (run / 'staging-before').mkdir()
+            attempt = record_stage_attempt(run, state, record)
+            backup = run / ('staging-before' if not (run / 'staging-before').exists()
+                            else f'staging-before-{attempt}')
+            state['stage_attempts'][-1]['backup'] = str(backup)
+            save(state_path, state)
+            shutil.copytree(staging, backup) if staging.exists() else backup.mkdir()
             try:
                 for name in selection:
                     target = staging / name
@@ -390,9 +441,11 @@ def execute(args) -> None:
             except BaseException:
                 if staging.exists():
                     shutil.rmtree(staging)
-                shutil.copytree(run / 'staging-before', staging)
+                shutil.copytree(backup, staging)
                 raise
-            state.update(selected=selection, staged_hashes=snapshot(staging))
+            invalidate_staging_results(run, state)
+            state.update(selected=sorted(set(state.get('selected', [])) | set(selection)),
+                         staged_hashes=snapshot(staging))
             save(state_path, state)
             audit_staging(config, staging, run, state, values)
         else:
