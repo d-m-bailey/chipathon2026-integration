@@ -627,3 +627,14 @@ base_chip: chipathon2026_gf180mcu_202609.yaml
 Relative paths resolve against `workflow.yaml`; absolute paths also work. This
 overrides the chip YAML references during discovery and integration. The example
 integration command passes `--base-chip '{base_chip}'` so both stages agree.
+
+Select shared input files in the workflow YAML:
+
+```yaml
+repo_list: repo.list
+block_data: blocks.data
+```
+
+Both paths resolve relative to the workflow YAML, or may be absolute. The
+example passes `{repo_list}` to download and `{block_data}` to integration via
+`CHIPATHON_BLOCK_DATA`; workflow chip discovery uses that same block table.

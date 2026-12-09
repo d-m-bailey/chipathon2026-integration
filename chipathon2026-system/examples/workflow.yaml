@@ -5,11 +5,13 @@ data_root: data
 staging_root: integration-data
 # Shared base-chip definition; relative to this workflow YAML or absolute.
 base_chip: base_chip.yaml
+repo_list: repo.list
+block_data: blocks.data
 chips:
   - config: example_chip.yaml
 commands:
   download:
-    - [chipathon-download-data, repo.list, --data-root, '{data_root}', --incremental]
+    - [chipathon-download-data, '{repo_list}', --data-root, '{data_root}', --incremental]
   audit:
     - [chipathon-audit,
        '{data_root}/download.report', --tech-pdk, '${PDK_ROOT}/${PDK}',
@@ -18,7 +20,7 @@ commands:
     # Use an editable package install so bundled source-tree resources resolve.
     # Padring and LVS tools default to the command package's repository/build.
     # PDK_ROOT and PDK come from the invoking environment.
-    - [chipathon-fullchip, '{chip_config}', --base-chip, '{base_chip}',
+    - [env, 'CHIPATHON_BLOCK_DATA={block_data}', chipathon-fullchip, '{chip_config}', --base-chip, '{base_chip}',
        --data-root, '{staging_root}', --project-root, '{run_root}/padframes',
        --output-root, '{run_root}/integrated',
        --lvs-output-root, '{run_root}/integrated/lvs',

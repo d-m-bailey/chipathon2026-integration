@@ -2831,3 +2831,11 @@ must be used during chip discovery and integration. Command templates expose
 the effective absolute `{base_chip}` path for each chip; the integration
 command passes it as `--base-chip`. The effective base-chip contents participate
 in the run identity. When omitted, each chip YAML's base-chip reference applies.
+
+Workflow YAML exposes `repo_list` and `block_data` file parameters. Relative
+paths resolve against the workflow YAML directory; absolute paths are accepted.
+Commands receive `{repo_list}` and `{block_data}` as absolute paths. Discovery
+uses the selected block table; integration receives the same table through
+`CHIPATHON_BLOCK_DATA`. Explicit repository-list and effective block-table
+contents participate in run identity. Defaults are `repo.list` beside the
+workflow YAML and the package's configured block table, respectively.

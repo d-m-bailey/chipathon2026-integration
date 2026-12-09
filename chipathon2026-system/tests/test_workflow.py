@@ -259,3 +259,21 @@ def test_workflow_base_chip_override_used_for_discovery_and_integration(tmp_path
     state = json.loads((run / 'state.json').read_text())
     assert state['steps']['integrate-chip--0']['argv'][-2:] == [
         '--base-chip', str(tmp_path / 'base_chip.yaml')]
+
+
+def test_explicit_repo_list_and_block_table_parameters(tmp_path):
+    run, invoke = setup(tmp_path)
+    table = Path(__file__).resolve().parents[1] / 'src/chipathon2026_integration/blocks.data'
+    (tmp_path / 'custom.blocks').write_bytes(table.read_bytes())
+    (tmp_path / 'custom.repos').write_text('A01 owner/repo\n')
+    path = tmp_path / 'workflow.yaml'
+    config = yaml.safe_load(path.read_text())
+    config.update(repo_list='custom.repos', block_data='custom.blocks')
+    config['commands']['download'][0].extend(['{repo_list}', '{block_data}'])
+    path.write_text(yaml.safe_dump(config))
+    assert invoke('prepare') == 0
+    state = json.loads((run / 'state.json').read_text())
+    assert state['steps']['download---0']['argv'][-2:] == [
+        str(tmp_path / 'custom.repos'), str(tmp_path / 'custom.blocks')]
+    (tmp_path / 'custom.repos').write_text('A01 owner/changed\n')
+    assert invoke('stage') == 1

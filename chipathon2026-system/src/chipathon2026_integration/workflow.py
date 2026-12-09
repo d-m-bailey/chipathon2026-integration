@@ -16,6 +16,7 @@ import yaml
 from .errors import IntegrationError
 from .fullchip import load_chip_request
 from .paths import REPOSITORY_ROOT
+from .block_data import BLOCK_DATA_PATH, BLOCK_VARIANTS, load_block_variants
 
 
 def expand_environment(argument: str) -> str:
@@ -89,13 +90,25 @@ def execute(args) -> None:
         if not isinstance(base_override, str) or not base_override.strip():
             raise ValueError('base_chip must be a nonempty path')
         base_override = (config_path.parent / base_override).resolve()
+    repo_list = (config_path.parent / config.get('repo_list', 'repo.list')).resolve()
+    block_data = (config_path.parent / config.get('block_data', str(BLOCK_DATA_PATH.resolve()))).resolve()
+    variants = load_block_variants(block_data)
     chips = []
-    referenced_hashes = {}
+    referenced_hashes = {str(block_data): hashlib.sha256(block_data.read_bytes()).hexdigest()}
+    if 'repo_list' in config:
+        referenced_hashes[str(repo_list)] = hashlib.sha256(repo_list.read_bytes()).hexdigest()
     for entry in chip_entries:
         if not isinstance(entry, dict) or set(entry) != {'config'}:
             raise ValueError('Each chips entry must contain only config; name and projects come from the chip YAML')
         chip_path = (config_path.parent / entry['config']).resolve()
-        chip = load_chip_request(chip_path, base_chip_override=base_override)
+        original_variants = dict(BLOCK_VARIANTS)
+        try:
+            BLOCK_VARIANTS.clear()
+            BLOCK_VARIANTS.update(variants)
+            chip = load_chip_request(chip_path, base_chip_override=base_override)
+        finally:
+            BLOCK_VARIANTS.clear()
+            BLOCK_VARIANTS.update(original_variants)
         if any(existing['name'] == chip.name for existing in chips):
             raise ValueError(f'Duplicate chip name: {chip.name}')
         chips.append(dict(config=str(chip_path), name=chip.name, base_chip=str(chip.base_chip.path),
@@ -124,7 +137,7 @@ def execute(args) -> None:
             raise ValueError('Workflow configuration changed; start a new run')
         state['config_hash'] = identity
         values = dict(data_root=str(data), staging_root=str(staging), run_root=str(run),
-                      repo_root=str(REPOSITORY_ROOT))
+                      repo_root=str(REPOSITORY_ROOT), repo_list=str(repo_list), block_data=str(block_data))
         if args.action == 'prepare':
             if 'candidates' in state:
                 raise ValueError('This run is already prepared; use a new run directory')
