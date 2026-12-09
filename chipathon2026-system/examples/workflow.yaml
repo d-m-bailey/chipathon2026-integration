@@ -1,6 +1,7 @@
 # Copy to your working directory and adapt commands to your installed wrappers.
 # Arguments expand $VAR or ${VAR}; use a wrapper for pipelines or shell setup.
 # Overridable roots: absolute or relative to this YAML file.
+jobs: 4
 data_root: data
 staging_root: integration-data
 # Shared base-chip definition; relative to this workflow YAML or absolute.
@@ -33,18 +34,19 @@ commands:
     - [env, 'CHIPATHON_BLOCK_DATA={block_data}', chipathon-fullchip, '{chip_config}', --base-chip, '{base_chip}',
        --data-root, '{staging_root}', --project-root, '{run_root}/padframes',
        --output-root, '{run_root}/integrated',
-       --lvs-output-root, '{run_root}/integrated/lvs',
+       --lvs-output-root, '{run_root}/integrated/lvs/{chip}',
        --tech-pdk, '${PDK_ROOT}/${PDK}',
        --pdk-root, '${PDK_ROOT}', --pdk, '${PDK}']
   project_drc:
-    - [chipathon-workflow-check, drc, --manifest, '{run_root}/integrated/lvs/{chip}_lvs_manifest.json',
-       --team, '{team}', --output, '{run_root}/checks/{chip}/{team}/drc']
+    - [chipathon-workflow-check, drc, --data-root, '{staging_root}',
+       --pdk-root, '${PDK_ROOT}', --pdk, '${PDK}',
+       --team, '{team}', --output, '{run_root}/checks/projects/{team}/drc']
   project_lvs:
-    - [chipathon-workflow-check, lvs, --manifest, '{run_root}/integrated/lvs/{chip}_lvs_manifest.json',
+    - [chipathon-workflow-check, lvs, --manifest, '{run_root}/integrated/lvs/{chip}/{chip}_lvs_manifest.json',
        --team, '{team}', --output, '{run_root}/checks/{chip}/{team}/lvs']
   top_drc:
-    - [chipathon-workflow-check, drc, --manifest, '{run_root}/integrated/lvs/{chip}_lvs_manifest.json',
+    - [chipathon-workflow-check, drc, --manifest, '{run_root}/integrated/lvs/{chip}/{chip}_lvs_manifest.json',
        --output, '{run_root}/checks/{chip}/top/drc']
   top_lvs:
-    - [chipathon-workflow-check, lvs, --manifest, '{run_root}/integrated/lvs/{chip}_lvs_manifest.json',
+    - [chipathon-workflow-check, lvs, --manifest, '{run_root}/integrated/lvs/{chip}/{chip}_lvs_manifest.json',
        --output, '{run_root}/checks/{chip}/top/lvs']

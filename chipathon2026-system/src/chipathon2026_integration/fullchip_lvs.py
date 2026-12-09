@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import fcntl
 import json
 import os
 import posixpath
@@ -764,6 +765,14 @@ def download_projects(
 
 
 def ensure_lvs_root(path: Path) -> str:
+    path = path.resolve()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with (path.parent / f'.{path.name}.update.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return _update_lvs_root(path)
+
+
+def _update_lvs_root(path: Path) -> str:
     path = path.resolve()
     print(f"Updating extra_be_checks: {path} ({LVS_BRANCH})", flush=True)
     if not path.exists():

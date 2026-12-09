@@ -12,6 +12,8 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import yaml
 
@@ -49,10 +51,14 @@ def snapshot(root: Path) -> dict[str, str]:
     return result
 
 
+STATE_LOCK = threading.RLock()
+
+
 def save(path: Path, value: dict) -> None:
-    temporary = path.with_suffix('.tmp')
-    temporary.write_text(json.dumps(value, indent=2) + '\n')
-    temporary.replace(path)
+    with STATE_LOCK:
+        temporary = path.with_suffix('.tmp')
+        temporary.write_text(json.dumps(value, indent=2) + '\n')
+        temporary.replace(path)
 
 
 def commands(config: dict, phase: str, values: dict, run: Path, state: dict) -> None:
@@ -67,9 +73,11 @@ def commands(config: dict, phase: str, values: dict, run: Path, state: dict) -> 
         if phase != 'project_defs' and state['steps'].get(key, {}).get('returncode') == 0:
             continue
         log = run / f'{key}.log'
-        state['steps'][key] = {'argv': argv, 'status': 'running', 'log': str(log)}
-        save(run / 'state.json', state)
-        print(f'Running {key}; log: {log}', flush=True)
+        with STATE_LOCK:
+            state['steps'][key] = {'argv': argv, 'status': 'running', 'log': str(log)}
+            save(run / 'state.json', state)
+        if not config.get('_quiet'):
+            print(f'Running {key}; log: {log}', flush=True)
         with log.open('wb') as output:
             with subprocess.Popen(
                 argv, cwd=config['_cwd'], stdout=subprocess.PIPE,
@@ -81,17 +89,22 @@ def commands(config: dict, phase: str, values: dict, run: Path, state: dict) -> 
                     while chunk := process.stdout.read1(8192):
                         output.write(chunk)
                         output.flush()
-                        sys.stdout.write(decoder.decode(chunk))
+                        decoded = decoder.decode(chunk)
+                        if not config.get('_quiet'):
+                            sys.stdout.write(decoded)
+                            sys.stdout.flush()
+                    decoded = decoder.decode(b'', final=True)
+                    if not config.get('_quiet'):
+                        sys.stdout.write(decoded)
                         sys.stdout.flush()
-                    sys.stdout.write(decoder.decode(b'', final=True))
-                    sys.stdout.flush()
                     returncode = process.wait()
                 except BaseException:
                     process.kill()
                     process.wait()
                     raise
-        state['steps'][key].update(returncode=returncode, status='pass' if returncode == 0 else 'fail')
-        save(run / 'state.json', state)
+        with STATE_LOCK:
+            state['steps'][key].update(returncode=returncode, status='pass' if returncode == 0 else 'fail')
+            save(run / 'state.json', state)
         if returncode:
             raise ValueError(f'{key} failed ({returncode}); see {log}')
 
@@ -258,7 +271,11 @@ def audit_staging(config: dict, staging: Path, run: Path, state: dict, values: d
         for command in audit_config['commands']['staging_audit']:
             if Path(command[0]).name == 'chipathon-audit' and '--strict' not in command:
                 command.append('--strict')
-    commands(audit_config, 'staging_audit', {**values, 'staging_report': str(report)}, run, state)
+    if config['commands'].get('project_drc'):
+        from .staging_checks import validate_projects
+        validate_projects(audit_config, staging, run, state, values, report)
+    else:
+        commands(audit_config, 'staging_audit', {**values, 'staging_report': str(report)}, run, state)
     if snapshot(staging) != state['staged_hashes']:
         raise ValueError('Staging audit modified staged inputs')
 
@@ -312,10 +329,27 @@ def update_workflow_lvs(config, run, state, values):
         save(run / 'state.json', state)
 
 
+def parallel_tasks(tasks, jobs):
+    with ThreadPoolExecutor(max_workers=jobs) as executor:
+        futures = [executor.submit(task) for task in tasks]
+        try:
+            for future in as_completed(futures):
+                future.result()
+        except BaseException:
+            for future in futures:
+                future.cancel()
+            raise
+
+
 def execute(args) -> None:
     config_path = args.config.resolve()
     config = yaml.safe_load(config_path.read_text())
     config['_cwd'] = str(config_path.parent)
+    config['_jobs'] = args.jobs if args.jobs is not None else config.get('jobs', 4)
+    config['_force_checks'] = args.force_checks
+    jobs = args.jobs if args.jobs is not None else config.get('jobs', 4)
+    if type(jobs) is not int or jobs < 1:
+        raise ValueError('jobs must be a positive integer')
     for phase, templates in config['commands'].items():
         if (not isinstance(templates, list) or not templates
                 or any(not isinstance(command, list) or not command
@@ -517,24 +551,37 @@ def execute(args) -> None:
             save(state_path, state)
             if not affected:
                 print('No configured chips are affected; no integration or DRC/LVS required.')
-            for chip in affected:
-                values.update(chip=chip['name'], chip_config=str((config_path.parent / chip['config']).resolve()),
-                              base_chip=chip['base_chip'])
-                commands(config, 'integrate', values, run, state)
-            # Complete individual validation before any top-level checks.
-            for chip in affected:
-                values.update(chip=chip['name'], chip_config=str((config_path.parent / chip['config']).resolve()),
-                              base_chip=chip['base_chip'])
-                for team in sorted(teams.intersection(chip['projects'])):
-                    values['team'] = team
-                    commands(config, 'project_drc', values, run, state)
-                    commands(config, 'project_lvs', values, run, state)
-                values.pop('team', None)
-            for chip in affected:
-                values.update(chip=chip['name'], chip_config=str((config_path.parent / chip['config']).resolve()),
-                              base_chip=chip['base_chip'])
-                commands(config, 'top_drc', values, run, state)
-                commands(config, 'top_lvs', values, run, state)
+            integration_locks = {}
+            def task(chip, phases, team=None):
+                local = {**values, 'chip': chip['name'], 'chip_config': chip['config'],
+                         'base_chip': chip['base_chip']}
+                if team is not None:
+                    local['team'] = team
+                shared = []
+                if phases == ['integrate']:
+                    for template in config['commands']['integrate']:
+                        argv = [arg.format_map(local) for arg in template]
+                        if '--lvs-output-root' in argv:
+                            shared.append(argv[argv.index('--lvs-output-root') + 1])
+                        elif '--output-root' in argv:
+                            shared.append(str(Path(argv[argv.index('--output-root') + 1]) / 'lvs'))
+                locks = [integration_locks.setdefault(root, threading.Lock()) for root in sorted(set(shared))]
+                def run_task():
+                    for lock in locks:
+                        lock.acquire()
+                    try:
+                        for phase in phases:
+                            commands(config, phase, local, run, state)
+                    finally:
+                        for lock in reversed(locks):
+                            lock.release()
+                return run_task
+            parallel_tasks([task(chip, ['integrate']) for chip in affected], jobs)
+            # Wait for every project check before starting any top-level checks.
+            parallel_tasks([task(chip, ['project_lvs'], team)
+                            for chip in affected
+                            for team in sorted(teams.intersection(chip['projects']))], jobs)
+            parallel_tasks([task(chip, ['top_drc', 'top_lvs']) for chip in affected], jobs)
             if snapshot(staging) != state['staged_hashes']:
                 raise ValueError('A command modified staged inputs; results cannot be accepted')
             state['status'] = 'pass'
@@ -548,6 +595,8 @@ def main(argv=None) -> int:
     parser.add_argument('action', choices=['prepare', 'stage', 'build'])
     parser.add_argument('--config', required=True, type=Path)
     parser.add_argument('--run', required=True, type=Path)
+    parser.add_argument('--force-checks', action='store_true', help='rerun cached staging audits and DRC')
+    parser.add_argument('--jobs', type=int, help='parallel build tasks (default: workflow jobs, or 4)')
     parser.add_argument('--interactive', action='store_true', help='review project choices even when a selection file is populated')
     args = parser.parse_args(argv)
     try:

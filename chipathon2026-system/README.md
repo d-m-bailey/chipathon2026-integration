@@ -714,3 +714,28 @@ LVS tool setup always pulls `extra_be_checks` with `--ff-only` from the required
 `wafer.space-run1` branch after validating the checkout. Missing tools are cloned
 first. Integration and project/top-level LVS commands fail if the pull fails;
 local changes are not reset.
+
+Build tasks run in parallel with `jobs: 4` by default; override using
+`chipathon-workflow build ... --jobs 2` or `--jobs 1` for sequential execution.
+Integration, project checks, and top-level checks remain separate ordered
+phases. Each project/chip runs DRC then LVS. Logs remain per command; terminal
+output from concurrent commands can interleave. The example gives chips
+separate LVS output directories. Existing commands sharing an LVS output root
+are serialized to avoid overwriting shared generated configs. Git updates to
+one LVS checkout are also serialized.
+
+Staging now runs project audits and DRC as parallel pipelines (`jobs` or
+`--jobs`). A project's DRC starts after its audit passes; other projects keep
+running when one fails. The live terminal list updates each project through
+`auditing`, `drc checking`, `audit error`, `drc error`, and `passed`. Redirected
+output contains plain status transitions. Detailed command output stays in
+per-project logs.
+
+Results are saved in `state.json` under `project_checks` and in
+`projects/<team>/status.json`. Individual audit CSVs are under those project
+directories and combined in `staging-audit.csv`. Unchanged pass/fail results
+are reused in the same run; changes to inputs/check tooling invalidate them.
+Use `--force-checks` to retry unchanged failures, for example after fixing an
+external dependency. The example's `project_drc` now reads `staging_root`
+directly, so it needs no integrated manifest. Project LVS and top-level checks
+remain in build; project DRC is no longer repeated after integration.

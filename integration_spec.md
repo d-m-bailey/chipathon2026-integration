@@ -2966,3 +2966,38 @@ resolve generated configuration references, then environment references such
 as `$HOME` and `${HOME}` using the invoking environment plus generated LVS
 environment overrides. Reject unresolved variables and missing layout files;
 pass the resulting absolute path to KLayout without shell evaluation.
+
+Workflow build supports positive integer `jobs` (default 4), overridable by
+`--jobs`. Run affected chip integrations concurrently, then project checks
+concurrently per chip/project, then top-level checks concurrently per chip.
+Within each project or chip, DRC precedes LVS. Wait for each phase to finish
+before the next; failures cancel pending tasks and block subsequent phases.
+Serialize run-state writes and concurrent updates to the same LVS checkout.
+Integration tasks sharing a declared LVS output directory must serialize;
+the example assigns each chip its own LVS output directory to permit overlap.
+
+Staged project validation consists of parallel per-project pipelines. Generate
+needed DEFs first, then audit each staged project independently; start its DRC
+only after that project's audit passes. Another project's failure does not
+cancel these pipelines. Wait for all results, and block integration if any
+staged project fails. Project LVS remains after integration; project DRC is no
+longer repeated there. DRC reads staged metadata/GDS directly, without an
+integration-generated LVS manifest. The existing integrated-manifest check
+mode remains supported for LVS and top-level checks.
+
+During staged validation, show one row per project with status `auditing`,
+`drc checking`, `audit error`, `drc error`, or `passed`. Update rows in place on
+interactive terminals; emit status transitions without escape codes on other
+outputs. Detailed subprocess output goes to per-project logs instead of
+interleaving with the live table. Each project has a separate audit report/CSV;
+combine audit CSV rows into `staging-audit.csv` after validation.
+
+Persist per-project audit and DRC pass/fail results (`drc: null` when not run),
+fingerprints, and status in run state and `projects/<team>/status.json`. Reuse
+unchanged results, including failures, across staging/build invocations in
+that run. Changes to project input contents, validation commands/code, PDK
+inputs or tool identity invalidate the corresponding cached checks. Missing
+or modified saved check artifacts also invalidate reuse. `--force-checks`
+reruns checks explicitly. Fingerprints and logs remain per project, so updating
+one project does not require rechecking unchanged projects. This supersedes
+the earlier single staging audit and post-integration project DRC ordering.

@@ -11,25 +11,39 @@ import xml.etree.ElementTree as ET
 from .errors import IntegrationError
 from .fullchip import file_sha256
 from .fullchip_lvs import run_lvs, ensure_lvs_root, _runtime_layout_path
-from .lvs import load_lvs_config, resolve_json_variables
+from .lvs import load_lvs_config, resolve_json_variables, resolve_project_data
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('check', choices=['drc', 'lvs'])
-    parser.add_argument('--manifest', type=Path, required=True)
+    parser.add_argument('--manifest', type=Path)
+    parser.add_argument('--data-root', type=Path)
+    parser.add_argument('--pdk-root', type=Path)
+    parser.add_argument('--pdk')
     parser.add_argument('--team', help='omit for top-level validation')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--klayout', default='klayout')
     parser.add_argument('--decks', default='all,-cup')
     args = parser.parse_args(argv)
     try:
-        manifest = json.loads(args.manifest.read_text())
+        if args.data_root is not None:
+            if args.check != 'drc' or not args.team or not args.pdk_root or not args.pdk:
+                raise ValueError('Staged DRC requires --team, --pdk-root and --pdk')
+            _, project_config, _ = resolve_project_data(args.data_root.resolve(), args.team)
+            manifest = {'hashes': {}, 'project_configs': [str(project_config)],
+                        'environment': {'PDK_ROOT': str(args.pdk_root.resolve()), 'PDK': args.pdk}}
+        elif args.manifest is not None:
+            manifest = json.loads(args.manifest.read_text())
+        else:
+            raise ValueError('--manifest or --data-root is required')
         for name, digest in manifest['hashes'].items():
             if file_sha256(Path(name)) != digest:
                 raise ValueError(f'Integration input changed: {name}')
         env = manifest['environment'].copy()
-        if args.team:
+        if args.data_root is not None:
+            config = project_config
+        elif args.team:
             matches = [Path(p) for p in manifest['project_configs']
                        if Path(p).name.casefold() == f'{args.team}_lvs_config.json'.casefold()]
             if len(matches) != 1:
@@ -48,7 +62,9 @@ def main(argv=None):
                            Path(env['LOG_ROOT']), Path(env['SIGNOFF_ROOT']),
                            Path(env['PDK_ROOT']), env['PDK'], environment=env,
                            force_extraction=True)
-        resolved = resolve_json_variables({**env, **load_lvs_config(config)})
+        resolved = resolve_json_variables({**env, **load_lvs_config(config)},
+                                          uprj_root=str((args.data_root / args.team).resolve())
+                                          if args.data_root else None)
         layout = _runtime_layout_path(resolved, {**os.environ, **env})
         top = resolved['TOP_LAYOUT'] if args.team else manifest['chip_name']
         if '$' in str(layout) or '$' in top or not layout.is_file():

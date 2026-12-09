@@ -12,7 +12,7 @@ def setup(tmp_path):
     (tmp_path / 'data/A01/info.yaml').write_text('new')
     script = tmp_path / 'record.py'
     script.write_text('import sys\nfrom pathlib import Path\np=Path("order")\np.open("a").write(sys.argv[1]+"\\n")\n')
-    phases = ['download', 'audit', 'audit', 'integrate', 'project_drc', 'project_lvs', 'top_drc', 'top_lvs']
+    phases = ['download', 'audit', 'audit', 'project_drc', 'integrate', 'project_lvs', 'top_drc', 'top_lvs']
     examples = Path(__file__).resolve().parents[1] / 'examples'
     (tmp_path / 'base_chip.yaml').write_bytes((examples / 'base_chip.yaml').read_bytes())
     (tmp_path / 'chip.yaml').write_text(yaml.safe_dump(dict(
@@ -24,8 +24,8 @@ def setup(tmp_path):
     config.write_text(yaml.safe_dump(dict(chips=[dict(config='chip.yaml')],
                                         commands={p: [[sys.executable, str(script), p]] for p in phases})))
     run = tmp_path / 'run'
-    def invoke(action):
-        return main([action, '--config', str(config), '--run', str(run)])
+    def invoke(action, force=False):
+        return main([action, '--config', str(config), '--run', str(run)] + (['--force-checks'] if force else []))
     return run, invoke
 
 
@@ -38,7 +38,7 @@ def test_order_and_resume(tmp_path):
     assert invoke('build') == 0
     assert invoke('build') == 0
     assert (tmp_path / 'order').read_text().splitlines() == [
-        'download', 'audit', 'audit', 'integrate', 'project_drc', 'project_lvs', 'top_drc', 'top_lvs']
+        'download', 'audit', 'audit', 'project_drc', 'integrate', 'project_lvs', 'top_drc', 'top_lvs']
 
 
 def test_review_hash_guard(tmp_path):
@@ -57,7 +57,7 @@ def test_staged_hash_guard(tmp_path):
     assert invoke('stage') == 0
     (tmp_path / 'integration-data/A01/info.yaml').write_text('modified')
     assert invoke('build') == 1
-    assert (tmp_path / 'order').read_text().splitlines() == ['download', 'audit', 'audit']
+    assert (tmp_path / 'order').read_text().splitlines() == ['download', 'audit', 'audit', 'project_drc']
 
 
 def test_failure_stops_top_checks(tmp_path):
@@ -398,7 +398,7 @@ def test_staging_audit_failure_blocks_build_and_can_resume(tmp_path):
     assert invoke('build') == 1
     assert 'integrate' not in (tmp_path / 'order').read_text()
     sentinel.unlink()
-    assert invoke('stage') == 0
+    assert invoke('stage', force=True) == 0
     assert invoke('build') == 0
 
 
@@ -510,7 +510,7 @@ def test_example_generates_project_defs_before_chip_assembly():
     commands = config['commands']['project_defs'] + config['commands']['integrate']
     assert commands[0][2] == 'chipathon-build-project-defs'
     assert commands[1][2] == 'chipathon-fullchip'
-    values = dict(chip_config='/work/chip.yaml', base_chip='/work/base.yaml',
+    values = dict(chip='test_chip', chip_config='/work/chip.yaml', base_chip='/work/base.yaml',
                   block_data='/work/blocks.data', staging_root='/work/staging', run_root='/work/run')
     def arguments(command):
         return [arg.replace('${PDK_ROOT}', '/pdks').replace('${PDK}', 'gf180mcuD').format_map(values)
@@ -539,7 +539,7 @@ def test_project_defs_created_before_failing_staging_audit(tmp_path):
     assert 'integrate' not in (tmp_path / 'order').read_text()
     state = json.loads((run / 'state.json').read_text())
     assert state['steps']['project_defs-chip--0']['returncode'] == 0
-    assert state['steps']['staging_audit---0']['returncode'] == 3
+    assert state['steps']['staging_audit-chip-A01-0']['returncode'] == 3
 
 
 def test_project_def_cli_requests_only_integration_variants(tmp_path, monkeypatch):
@@ -647,3 +647,176 @@ def test_project_drc_resolves_home_in_generated_layout_path(tmp_path, monkeypatc
     monkeypatch.setattr(workflow_check.subprocess, 'run', run)
     assert workflow_check.main(['drc', '--team', 'A23', '--manifest', str(manifest),
                                 '--output', str(tmp_path / 'checks')]) == 0
+
+
+def test_parallel_tasks_overlap_and_finish_before_return():
+    import threading
+    from chipathon2026_integration.workflow import parallel_tasks
+    barrier = threading.Barrier(2)
+    finished = []
+    def task():
+        barrier.wait(timeout=5)
+        finished.append(True)
+    parallel_tasks([task, task], 2)
+    assert len(finished) == 2
+
+
+def test_parallel_failure_stops_later_phase():
+    import pytest
+    from chipathon2026_integration.workflow import parallel_tasks
+    phases = []
+    def fail():
+        raise ValueError('check failure')
+    with pytest.raises(ValueError, match='check failure'):
+        parallel_tasks([fail], 2)
+        phases.append('top checks')
+    assert phases == []
+
+
+def test_stage_parallel_project_checks_continue_after_failure_and_cache(tmp_path, monkeypatch, capsys):
+    from chipathon2026_integration.staging_checks import validate_projects
+    from chipathon2026_integration.workflow import snapshot
+    import threading
+    import chipathon2026_integration.workflow as workflow
+    staging = tmp_path / 'staging'
+    report = tmp_path / 'staging.report'
+    lines = [f'Data root: {staging}']
+    for team in ['A01', 'B02']:
+        (staging / team).mkdir(parents=True)
+        (staging / team / 'info.yaml').write_text('original')
+        lines.extend([f'{team}: staged', '  info.yaml: info.yaml', '  TOP_LAYOUT: core', '  GDS saved: core.gds'])
+    report.write_text('\n'.join(lines) + '\n')
+    barrier = threading.Barrier(2)
+    calls = []
+    def command(config, phase, values, run, state):
+        team = values['team']
+        calls.append((team, phase))
+        if phase == 'staging_audit':
+            barrier.wait(timeout=5)
+            if team == 'A01':
+                raise ValueError('pin mismatch')
+    monkeypatch.setattr(workflow, 'commands', command)
+    config = {'chips': [{'name': 'chip', 'projects': ['A01', 'B02']}], '_jobs': 2,
+              'commands': {'staging_audit': [['audit', '{staging_report}']], 'project_drc': [['drc']]}}
+    state = {'steps': {}, 'staged_hashes': snapshot(staging)}
+    import pytest
+    with pytest.raises(ValueError, match='checks failed'):
+        validate_projects(config, staging, tmp_path, state, {}, report)
+    assert state['project_checks']['A01']['audit'] == 'fail'
+    assert state['project_checks']['A01']['drc'] is None
+    assert state['project_checks']['B02']['audit'] == 'pass'
+    assert state['project_checks']['B02']['drc'] == 'pass'
+    assert ('A01', 'project_drc') not in calls
+    assert ('B02', 'project_drc') in calls
+    count = len(calls)
+    with pytest.raises(ValueError):
+        validate_projects(config, staging, tmp_path, state, {}, report)
+    assert len(calls) == count
+    assert 'A01 [audit error]' in capsys.readouterr().out
+    # Only the changed project's checks rerun.
+    (staging / 'A01/info.yaml').write_text('corrected pins')
+    def success(config, phase, values, run, state):
+        calls.append((values['team'], phase))
+    monkeypatch.setattr(workflow, 'commands', success)
+    validate_projects(config, staging, tmp_path, state, {}, report)
+    assert calls[count:] == [('A01', 'staging_audit'), ('A01', 'project_drc')]
+    assert state['project_checks']['A01']['status'] == 'passed'
+
+
+def test_staged_drc_works_without_integrated_manifest(tmp_path, monkeypatch):
+    from chipathon2026_integration import workflow_check
+    from types import SimpleNamespace
+    project = tmp_path / 'staging/A01'
+    project.mkdir(parents=True)
+    info = project / 'info.yaml'
+    config = project / 'lvs.json'
+    layout = project / 'core.gds'
+    layout.write_bytes(b'GDS')
+    config.write_text(json.dumps({'LAYOUT_FILE': '$UPRJ_ROOT/core.gds', 'TOP_LAYOUT': 'core'}))
+    monkeypatch.setattr(workflow_check, 'resolve_project_data', lambda *args: (info, config, layout))
+    def run(argv, **kwargs):
+        assert f'input={layout}' in argv
+        report = Path(next(value.removeprefix('report=') for value in argv if value.startswith('report=')))
+        report.write_text('<report-database><items/></report-database>')
+        return SimpleNamespace(returncode=0)
+    monkeypatch.setattr(workflow_check.subprocess, 'run', run)
+    assert workflow_check.main(['drc', '--data-root', str(project.parent), '--team', 'A01',
+        '--pdk-root', str(tmp_path / 'pdks'), '--pdk', 'gf180mcuD', '--output', str(tmp_path / 'drc')]) == 0
+
+
+def test_stage_records_drc_failure_and_reuses_it_without_rerun(tmp_path):
+    run, invoke = setup(tmp_path)
+    path = tmp_path / 'workflow.yaml'
+    config = yaml.safe_load(path.read_text())
+    config['commands']['project_drc'] = [[sys.executable, '-c', 'raise SystemExit(7)']]
+    path.write_text(yaml.safe_dump(config))
+    assert invoke('prepare') == 0
+    (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml']}))
+    assert invoke('stage') == 1
+    status = json.loads((run / 'projects/A01/status.json').read_text())
+    assert status['audit'] == 'pass'
+    assert status['drc'] == 'fail'
+    assert status['status'] == 'drc error'
+    log = run / 'project_drc-chip-A01-0.log'
+    previous = log.stat().st_mtime_ns
+    assert invoke('build') == 1
+    assert log.stat().st_mtime_ns == previous
+    assert 'integrate' not in (tmp_path / 'order').read_text()
+
+
+def test_project_status_display_repaints_terminal(monkeypatch):
+    import io
+    from chipathon2026_integration.staging_checks import Display
+    class Terminal(io.StringIO):
+        def isatty(self):
+            return True
+    terminal = Terminal()
+    monkeypatch.setattr(sys, 'stdout', terminal)
+    display = Display(['A01', 'B02'])
+    display.update('A01', 'auditing')
+    display.update('B02', 'drc checking')
+    display.update('A01', 'audit error')
+    assert '\033[2A' in terminal.getvalue()
+    assert 'B02 [drc checking]' in terminal.getvalue()
+    assert 'A01 [audit error]' in terminal.getvalue()
+
+
+def test_staging_cache_rechecks_only_needed_phase_and_missing_artifacts(tmp_path, monkeypatch):
+    from chipathon2026_integration.staging_checks import validate_projects
+    from chipathon2026_integration import workflow, lvs
+    staging = tmp_path / 'staging'
+    project = staging / 'A01'
+    project.mkdir(parents=True)
+    info = project / 'info.yaml'
+    info.write_text('pins v1')
+    config_path = project / 'lvs.json'
+    config_path.write_text(json.dumps({'TOP_LAYOUT': 'core', 'LAYOUT_FILE': '$UPRJ_ROOT/core.gds'}))
+    gds = project / 'core.gds'
+    gds.write_bytes(b'unchanged GDS')
+    monkeypatch.setattr(lvs, 'resolve_project_data', lambda *args: (info, config_path, gds))
+    report = tmp_path / 'staging.report'
+    report.write_text(f'Data root: {staging}\nA01: staged\n  info.yaml: info.yaml\n  TOP_LAYOUT: core\n  GDS saved: core.gds\n')
+    calls = []
+    def command(config, phase, values, run, state):
+        calls.append(phase)
+        if phase == 'staging_audit':
+            (run / 'projects/A01/audit.csv').write_text('Team,errors\nA01,\n')
+        else:
+            output = run / 'drc'
+            output.mkdir(exist_ok=True)
+            (output / 'drc.lyrdb').write_text('<report/>')
+    monkeypatch.setattr(workflow, 'commands', command)
+    config = {'chips': [], '_jobs': 1, 'commands': {
+        'staging_audit': [['audit', '-o', 'audit.csv']],
+        'project_drc': [['drc', '--output', '{run_root}/drc']]}}
+    state = {'steps': {}}
+    values = {'run_root': str(tmp_path)}
+    validate_projects(config, staging, tmp_path, state, values, report)
+    assert calls == ['staging_audit', 'project_drc']
+    info.write_text('pins v2')
+    validate_projects(config, staging, tmp_path, state, values, report)
+    assert calls == ['staging_audit', 'project_drc', 'staging_audit']
+    (tmp_path / 'drc/drc.lyrdb').unlink()
+    validate_projects(config, staging, tmp_path, state, values, report)
+    assert calls[-1] == 'project_drc'
+    assert len(calls) == 4
