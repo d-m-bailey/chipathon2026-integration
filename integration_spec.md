@@ -2949,3 +2949,14 @@ before using it. Missing checkouts are cloned first. Pull failure is a command
 failure; do not silently use stale tools or reset local modifications. Record
 the revision after the pull. Project and top-level workflow LVS checks use
 the same setup behavior.
+
+Non-validation integration updates `extra_be_checks` immediately after loading
+the chip configuration, before project discovery and GDS assembly, so a later
+integration failure does not prevent the pull. Print the absolute checkout
+path, required branch and resulting revision during setup.
+
+Workflow build also updates LVS tools before considering cached command
+results when its integration command uses `chipathon-fullchip`. Honor its
+`--lvs-root` override or the repository-derived default. Record tool revisions
+and invalidate cached integration/check results when those revisions change.
+Thus a resumed build still pulls without rerunning unchanged completed work.

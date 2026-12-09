@@ -150,6 +150,7 @@ def main(argv: list[str] | None = None) -> int:
         if abs(args.def_dbu - 0.005) > 1e-12:
             raise ConfigError("full-chip integration requires --def-dbu 0.005 (200 DBU per micron)")
         chip = load_chip_request(args.integration_yaml, base_chip_override=args.base_chip)
+        lvs_revision = ensure_lvs_root(args.lvs_root) if not args.validation_only else None
         output = args.output_root
         output.mkdir(parents=True, exist_ok=True)
         artifacts = tuple(
@@ -338,7 +339,6 @@ def main(argv: list[str] | None = None) -> int:
         }
         json_dump(manifest_path, manifest)
         lvs_output_root = args.lvs_output_root or output / "lvs"
-        lvs_revision = ensure_lvs_root(args.lvs_root)
         lvs_manifest = generate_lvs_configs(
             args.integration_yaml, args.data_root, output, lvs_output_root,
             args.lvs_root, args.pdk_root, args.pdk, base_chip=args.base_chip,

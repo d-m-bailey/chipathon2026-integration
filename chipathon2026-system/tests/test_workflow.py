@@ -602,3 +602,24 @@ def test_def_freshness_tracks_gds_geometry_and_missing_outputs(tmp_path, monkeyp
     (root / 'A43_ACV.def').unlink()
     assert cli.main(arguments) == 0
     assert len(builds) == 4
+
+
+def test_resumed_build_pulls_tools_and_invalidates_on_revision_change(tmp_path, monkeypatch):
+    from chipathon2026_integration.workflow import update_workflow_lvs
+    from chipathon2026_integration import fullchip_lvs
+    calls = []
+    revisions = iter(['old', 'old', 'new'])
+    def ensure(root):
+        calls.append(root)
+        return next(revisions)
+    monkeypatch.setattr(fullchip_lvs, 'ensure_lvs_root', ensure)
+    config = {'_cwd': str(tmp_path), 'commands': {'integrate': [
+        ['chipathon-fullchip', '{chip_config}', '--lvs-root', 'tools']]}}
+    state = {'steps': {}}
+    update_workflow_lvs(config, tmp_path, state, {})
+    state['steps']['integrate-chip--0'] = {'returncode': 0}
+    update_workflow_lvs(config, tmp_path, state, {})
+    assert 'integrate-chip--0' in state['steps']
+    update_workflow_lvs(config, tmp_path, state, {})
+    assert 'integrate-chip--0' not in state['steps']
+    assert calls == [tmp_path / 'tools'] * 3

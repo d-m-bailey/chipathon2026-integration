@@ -764,6 +764,8 @@ def download_projects(
 
 
 def ensure_lvs_root(path: Path) -> str:
+    path = path.resolve()
+    print(f"Updating extra_be_checks: {path} ({LVS_BRANCH})", flush=True)
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(["git", "clone", "--depth", "1", "--branch", LVS_BRANCH, LVS_REPOSITORY, str(path)], check=True)
@@ -777,7 +779,9 @@ def ensure_lvs_root(path: Path) -> str:
     if branch != LVS_BRANCH:
         raise ConfigError(f"LVS_ROOT must use branch {LVS_BRANCH}, found {branch or 'detached HEAD'}")
     subprocess.run(["git", "-C", str(path), "pull", "--ff-only", "origin", LVS_BRANCH], check=True)
-    return subprocess.run(["git", "-C", str(path), "rev-parse", "HEAD"], check=True, text=True, capture_output=True).stdout.strip()
+    revision = subprocess.run(["git", "-C", str(path), "rev-parse", "HEAD"], check=True, text=True, capture_output=True).stdout.strip()
+    print(f"extra_be_checks revision: {revision}", flush=True)
+    return revision
 
 
 def _rewrite_source(value: str, config: dict[str, Any], team: str, team_root: Path) -> str:

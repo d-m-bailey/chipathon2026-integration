@@ -289,6 +289,29 @@ def invalidate_staging_results(run: Path, state: dict) -> None:
     state.pop('status', None)
 
 
+def update_workflow_lvs(config, run, state, values):
+    from .fullchip_lvs import ensure_lvs_root
+    from .paths import LVS_ROOT
+    revisions = {}
+    for template in config['commands'].get('integrate', []):
+        if not any(Path(arg).name == 'chipathon-fullchip' for arg in template):
+            continue
+        root = LVS_ROOT
+        if '--lvs-root' in template:
+            root = Path(template[template.index('--lvs-root') + 1].format_map(values))
+            if not root.is_absolute():
+                root = Path(config['_cwd']) / root
+        root = root.resolve()
+        if str(root) not in revisions:
+            revisions[str(root)] = ensure_lvs_root(root)
+    if revisions:
+        previous = state.get('lvs_tool_revisions')
+        if previous != revisions:
+            invalidate_staging_results(run, state)
+        state['lvs_tool_revisions'] = revisions
+        save(run / 'state.json', state)
+
+
 def execute(args) -> None:
     config_path = args.config.resolve()
     config = yaml.safe_load(config_path.read_text())
@@ -466,6 +489,7 @@ def execute(args) -> None:
         else:
             if 'staged_hashes' not in state or snapshot(staging) != state['staged_hashes']:
                 raise ValueError('Stage reviewed changes first; staged files must remain unchanged')
+            update_workflow_lvs(config, run, state, values)
             audit_staging(config, staging, run, state, values)
             known_teams = {team for chip in config['chips'] for team in chip['projects']}
             teams = set()
