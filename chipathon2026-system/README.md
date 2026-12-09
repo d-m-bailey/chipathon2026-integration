@@ -593,8 +593,27 @@ chipathon-audit /path/to/download.report --tech-pdk /path/to/pdks/gf180mcuD -o a
 The original `scripts/gds_project_audit.py` entry point remains supported.
 
 The workflow integration step uses the installed `chipathon-fullchip` command,
-without a checkout-relative Makefile path. Set its padring executable, PDK,
-and LVS tool paths in the workflow YAML. Use an editable install
+without a checkout-relative Makefile path. Set its PDK paths in the workflow YAML; repository build-tool paths are
+derived automatically. Use an editable install
 (`python3 -m pip install -e /absolute/path/to/chipathon2026-system`) so the
 command can locate its template, KLayout scripts, and vendored fill resources
 in the source tree regardless of the invoking working directory.
+
+With an editable install, `chipathon-fullchip` defaults to `<repo>/build/padring`
+and `<repo>/build/tools/extra_be_checks`, derived from its installed package
+source rather than the current directory. Missing LVS tools are acquired by
+the existing integration setup. Override with `--padring` or `--lvs-root` when
+needed. Workflow command templates also accept `{repo_root}`.
+
+The workflow example uses `$PDK_ROOT` and `$PDK` from your environment instead
+of fixed PDK paths. Export them before invoking the workflow, for example:
+
+```sh
+export PDK_ROOT="$HOME/pdks"
+export PDK=gf180mcuD
+```
+
+Both `$VAR` and `${VAR}` expand in command arguments. Missing or empty values
+fail before commands run. Values remain single arguments, including paths
+containing spaces; no shell evaluation is performed. Changing referenced
+environment values requires a new run directory.

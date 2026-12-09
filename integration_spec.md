@@ -2807,3 +2807,19 @@ repository-list order, not cache order or changed-project order. Within each
 record the existing report field order, file hashes, and source warnings are
 preserved. Successful and failed totals cover the complete current repository
 list, including reused projects.
+
+Installed integration and LVS commands default tool paths relative to the
+repository containing their package source: `<repo>/build/padring` for padring
+and `<repo>/build/tools/extra_be_checks` for LVS tools. They remain overridable
+with `--padring` and `--lvs-root`. Integration obtains missing LVS tools through
+the existing repository acquisition mechanism. Editable installation retains
+this association with the source repository regardless of the invoking directory.
+Workflow command templates additionally expose `{repo_root}` for explicit
+repository-relative resource paths.
+
+Workflow command arguments expand `$VAR` and `${VAR}` environment references
+before workflow placeholder substitution. Unset or empty referenced variables
+fail before executing any commands. Expansion preserves argument boundaries
+and performs no shell evaluation. Expanded commands participate in the run
+configuration identity; changing referenced environment values invalidates
+resume. The example uses `PDK_ROOT` and `PDK` for all PDK arguments.

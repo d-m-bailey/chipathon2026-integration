@@ -196,3 +196,46 @@ def test_workflow_rejects_duplicate_chip_metadata(tmp_path):
     path.write_text(yaml.safe_dump(config))
     assert invoke('prepare') == 1
     assert not (tmp_path / 'order').exists()
+
+
+def test_tool_defaults_follow_package_repository_from_other_directory(tmp_path, monkeypatch):
+    from chipathon2026_integration.fullchip_cli import parser as integration_parser
+    from chipathon2026_integration.fullchip_lvs_cli import parser as lvs_parser
+    from chipathon2026_integration.paths import REPOSITORY_ROOT
+    monkeypatch.chdir(tmp_path)
+    args = integration_parser().parse_args([
+        'chip.yaml', '--tech-pdk', '/pdks/gf180mcuD', '--output-root', 'output'])
+    assert args.padring == REPOSITORY_ROOT / 'build/padring'
+    assert args.lvs_root == REPOSITORY_ROOT / 'build/tools/extra_be_checks'
+    assert lvs_parser().parse_args(['run', 'chip.yaml']).lvs_root == args.lvs_root
+    overridden = integration_parser().parse_args([
+        'chip.yaml', '--tech-pdk', '/pdks/gf180mcuD', '--output-root', 'output',
+        '--padring', '/custom/padring', '--lvs-root', '/custom/lvs'])
+    assert overridden.padring == Path('/custom/padring')
+    assert overridden.lvs_root == Path('/custom/lvs')
+
+
+def test_environment_expansion_and_resume_guard(tmp_path, monkeypatch):
+    run, invoke = setup(tmp_path)
+    path = tmp_path / 'workflow.yaml'
+    config = yaml.safe_load(path.read_text())
+    config['commands']['download'][0].extend(['${PDK_ROOT}/${PDK}'])
+    path.write_text(yaml.safe_dump(config))
+    monkeypatch.setenv('PDK_ROOT', '/pdks with spaces/{literal}')
+    monkeypatch.setenv('PDK', 'gf180mcuD')
+    assert invoke('prepare') == 0
+    state = json.loads((run / 'state.json').read_text())
+    assert state['steps']['download---0']['argv'][-1] == '/pdks with spaces/{literal}/gf180mcuD'
+    monkeypatch.setenv('PDK', 'other')
+    assert invoke('stage') == 1
+
+
+def test_missing_environment_fails_before_commands(tmp_path, monkeypatch):
+    run, invoke = setup(tmp_path)
+    path = tmp_path / 'workflow.yaml'
+    config = yaml.safe_load(path.read_text())
+    config['commands']['integrate'][0].append('$PDK_ROOT')
+    path.write_text(yaml.safe_dump(config))
+    monkeypatch.delenv('PDK_ROOT', raising=False)
+    assert invoke('prepare') == 1
+    assert not (tmp_path / 'order').exists()

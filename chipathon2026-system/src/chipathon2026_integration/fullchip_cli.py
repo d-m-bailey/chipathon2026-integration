@@ -26,8 +26,7 @@ from .padring_runner import required_lef_paths, run_padring
 from .fullchip_lvs import ensure_lvs_root, generate_lvs_configs
 
 
-SYSTEM_ROOT = Path(__file__).resolve().parents[2]
-REPOSITORY_ROOT = SYSTEM_ROOT.parent
+from .paths import SYSTEM_ROOT, REPOSITORY_ROOT, PADRING_EXECUTABLE, LVS_ROOT
 
 
 def parser() -> argparse.ArgumentParser:
@@ -37,10 +36,10 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--data-root", type=Path, default=Path("data"))
     p.add_argument("--project-root", type=Path, default=Path("build/padframes"))
     p.add_argument("--template", type=Path, default=SYSTEM_ROOT / "padring_template.cfg")
-    p.add_argument("--padring", type=Path, required=True)
+    p.add_argument("--padring", type=Path, default=PADRING_EXECUTABLE)
     p.add_argument("--tech-pdk", type=Path, required=True)
     p.add_argument("--output-root", type=Path, required=True)
-    p.add_argument("--lvs-root", type=Path, default=Path("build/tools/extra_be_checks"))
+    p.add_argument("--lvs-root", type=Path, default=LVS_ROOT)
     p.add_argument("--lvs-output-root", type=Path)
     p.add_argument("--pdk-root", type=Path, default=Path("/foss/pdks"))
     p.add_argument("--pdk", default="gf180mcuD")

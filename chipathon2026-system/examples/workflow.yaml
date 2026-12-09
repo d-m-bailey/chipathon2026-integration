@@ -1,5 +1,5 @@
 # Copy to your working directory and adapt commands to your installed wrappers.
-# All argv entries are literal; use a wrapper for pipelines or shell setup.
+# Arguments expand $VAR or ${VAR}; use a wrapper for pipelines or shell setup.
 # Overridable roots: absolute or relative to this YAML file.
 data_root: data
 staging_root: integration-data
@@ -10,19 +10,18 @@ commands:
     - [chipathon-download-data, repo.list, --data-root, '{data_root}', --incremental]
   audit:
     - [chipathon-audit,
-       '{data_root}/download.report', --tech-pdk, /path/to/pdks/gf180mcuD,
+       '{data_root}/download.report', --tech-pdk, '${PDK_ROOT}/${PDK}',
        -o, '{run_root}/audit.csv']
   integrate:
     # Use an editable package install so bundled source-tree resources resolve.
-    # Set external tool/PDK paths for your environment.
+    # Padring and LVS tools default to the command package's repository/build.
+    # PDK_ROOT and PDK come from the invoking environment.
     - [chipathon-fullchip, '{chip_config}',
        --data-root, '{staging_root}', --project-root, '{run_root}/padframes',
        --output-root, '{run_root}/integrated',
        --lvs-output-root, '{run_root}/integrated/lvs',
-       --padring, /path/to/build/padring,
-       --tech-pdk, /path/to/pdks/gf180mcuD,
-       --pdk-root, /path/to/pdks, --pdk, gf180mcuD,
-       --lvs-root, /path/to/build/tools/extra_be_checks]
+       --tech-pdk, '${PDK_ROOT}/${PDK}',
+       --pdk-root, '${PDK_ROOT}', --pdk, '${PDK}']
   project_drc:
     - [chipathon-workflow-check, drc, --manifest, '{run_root}/integrated/lvs/{chip}_lvs_manifest.json',
        --team, '{team}', --output, '{run_root}/checks/{chip}/{team}/drc']

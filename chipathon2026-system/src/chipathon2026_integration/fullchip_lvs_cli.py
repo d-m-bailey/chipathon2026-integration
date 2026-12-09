@@ -11,6 +11,7 @@ import requests
 import yaml
 
 from .errors import ConfigError, IntegrationError
+from .paths import LVS_ROOT
 from .fullchip import file_sha256, json_dump, load_chip_request
 from .fullchip_lvs import (
     download_projects,
@@ -113,7 +114,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--data-root", type=Path, default=Path("data"))
     p.add_argument("--integrated-root", type=Path, default=Path("build/integrated"))
     p.add_argument("--output-root", type=Path, default=Path("build/integrated/lvs"))
-    p.add_argument("--lvs-root", type=Path, default=Path("build/tools/extra_be_checks"))
+    p.add_argument("--lvs-root", type=Path, default=LVS_ROOT)
     p.add_argument("--pdk-root", type=Path, default=Path("/foss/pdks"))
     p.add_argument("--pdk", default="gf180mcuD")
     extraction = p.add_mutually_exclusive_group()

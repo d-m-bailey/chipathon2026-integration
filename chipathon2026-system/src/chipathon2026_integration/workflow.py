@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -14,6 +15,19 @@ import yaml
 
 from .errors import IntegrationError
 from .fullchip import load_chip_request
+from .paths import REPOSITORY_ROOT
+
+
+def expand_environment(argument: str) -> str:
+    """Expand environment references once, preserving each argv boundary."""
+    def replace(match):
+        name = match.group('braced') or match.group('plain')
+        value = os.environ.get(name)
+        if not value:
+            raise ValueError(f'Required environment variable is unset or empty: {name}')
+        # Workflow placeholders are substituted later; environment values are literal.
+        return value.replace('{', '{{').replace('}', '}}')
+    return re.sub(r'\$\{(?P<braced>[A-Za-z_][A-Za-z0-9_]*)\}|\$(?P<plain>[A-Za-z_][A-Za-z0-9_]*)', replace, argument)
 
 
 def snapshot(root: Path) -> dict[str, str]:
@@ -59,6 +73,14 @@ def execute(args) -> None:
     config_path = args.config.resolve()
     config = yaml.safe_load(config_path.read_text())
     config['_cwd'] = str(config_path.parent)
+    for phase, templates in config['commands'].items():
+        if (not isinstance(templates, list) or not templates
+                or any(not isinstance(command, list) or not command
+                       or not all(isinstance(arg, str) for arg in command)
+                       for command in templates)):
+            raise ValueError(f'commands.{phase}: expected nonempty argv lists')
+        config['commands'][phase] = [[expand_environment(arg) for arg in command]
+                                     for command in templates]
     chip_entries = config.get('chips')
     if not isinstance(chip_entries, list) or not chip_entries:
         raise ValueError('chips must be a nonempty list of config references')
@@ -91,11 +113,13 @@ def execute(args) -> None:
     try:
         state_path = run / 'state.json'
         state = json.loads(state_path.read_text()) if state_path.exists() else {'steps': {}}
-        identity = hashlib.sha256(config_path.read_bytes() + json.dumps(referenced_hashes, sort_keys=True).encode()).hexdigest()
+        identity = hashlib.sha256(config_path.read_bytes() + json.dumps(referenced_hashes, sort_keys=True).encode()
+                                  + json.dumps(config['commands'], sort_keys=True).encode()).hexdigest()
         if state.get('config_hash', identity) != identity:
             raise ValueError('Workflow configuration changed; start a new run')
         state['config_hash'] = identity
-        values = dict(data_root=str(data), staging_root=str(staging), run_root=str(run))
+        values = dict(data_root=str(data), staging_root=str(staging), run_root=str(run),
+                      repo_root=str(REPOSITORY_ROOT))
         if args.action == 'prepare':
             if 'candidates' in state:
                 raise ValueError('This run is already prepared; use a new run directory')
