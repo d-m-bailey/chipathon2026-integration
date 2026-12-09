@@ -24,6 +24,11 @@ commands:
     # Use an editable package install so bundled source-tree resources resolve.
     # Padring and LVS tools default to the command package's repository/build.
     # PDK_ROOT and PDK come from the invoking environment.
+    # Generate every project's canonical DEF/interface before assembling the chip.
+    - [env, 'CHIPATHON_BLOCK_DATA={block_data}',
+       chipathon-build-project-defs, '{chip_config}', --base-chip, '{base_chip}',
+       --data-root, '{staging_root}', --output-dir, '{run_root}/padframes',
+       --pdk-root, '${PDK_ROOT}', --pdk, '${PDK}']
     - [env, 'CHIPATHON_BLOCK_DATA={block_data}', chipathon-fullchip, '{chip_config}', --base-chip, '{base_chip}',
        --data-root, '{staging_root}', --project-root, '{run_root}/padframes',
        --output-root, '{run_root}/integrated',

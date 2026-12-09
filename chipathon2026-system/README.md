@@ -684,3 +684,9 @@ A workflow can cover a subset of staged projects. Build reports and skips
 selected projects, backup directories, and export documents outside its chip
 configurations. They do not cause a missing-chip-mapping error. Only affected
 chips listed by that workflow are integrated and checked.
+
+The example's `commands.integrate` first runs `chipathon-build-project-defs`
+for all projects in the affected chip, then `chipathon-fullchip`. Both use
+`{run_root}/padframes`, the staged data, and the same base-chip/block-table
+settings. If you copied an older workflow example, add the DEF-generation
+command before assembly; changing workflow configuration requires a new run.

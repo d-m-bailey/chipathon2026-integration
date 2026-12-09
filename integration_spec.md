@@ -2907,3 +2907,11 @@ rather than failing. Unreferenced export documents are likewise skipped. Only
 referenced affected projects/chips trigger integration and DRC/LVS. Record
 skipped selections and affected chips in run state; if none are affected,
 report that no integration/check work is required.
+
+The workflow integration command sequence must generate canonical project
+DEF/interface artifacts before assembling each affected chip. Invoke
+`chipathon-build-project-defs` for the chip configuration using the same staged
+data, effective base chip, block table, PDK, and padframes directory consumed
+by `chipathon-fullchip`. Generate all projects referenced by that chip, not
+only projects selected in the current staging attempt. Generation failure
+stops chip assembly. The example includes both commands in `commands.integrate`.

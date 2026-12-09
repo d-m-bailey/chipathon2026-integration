@@ -500,3 +500,24 @@ def test_build_with_only_unreferenced_selections_has_no_integrations(tmp_path, c
     assert invoke('build') == 0
     assert 'No configured chips are affected' in capsys.readouterr().out
     assert 'integrate' not in (tmp_path / 'order').read_text()
+
+
+def test_example_generates_project_defs_before_chip_assembly():
+    from chipathon2026_integration.project_defs_cli import parser as defs_parser
+    from chipathon2026_integration.fullchip_cli import parser as chip_parser
+    path = Path(__file__).resolve().parents[1] / 'examples/workflow.yaml'
+    config = yaml.safe_load(path.read_text())
+    commands = config['commands']['integrate']
+    assert commands[0][2] == 'chipathon-build-project-defs'
+    assert commands[1][2] == 'chipathon-fullchip'
+    values = dict(chip_config='/work/chip.yaml', base_chip='/work/base.yaml',
+                  block_data='/work/blocks.data', staging_root='/work/staging', run_root='/work/run')
+    def arguments(command):
+        return [arg.replace('${PDK_ROOT}', '/pdks').replace('${PDK}', 'gf180mcuD').format_map(values)
+                for arg in command[3:]]
+    defs = defs_parser().parse_args(arguments(commands[0]))
+    chip = chip_parser().parse_args(arguments(commands[1]))
+    assert defs.output_dir == chip.project_root
+    assert defs.data_root == chip.data_root
+    assert defs.base_chip == chip.base_chip
+    assert commands[0][1] == commands[1][1] == 'CHIPATHON_BLOCK_DATA={block_data}'
