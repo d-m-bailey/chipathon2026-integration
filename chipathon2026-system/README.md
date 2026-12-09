@@ -555,14 +555,14 @@ versions.
 
 ```sh
 chipathon-workflow prepare --config workflow.yaml --run runs/20261209-1
-# Inspect state.json (changes and hashes), audit.csv, and command logs.
-# Edit runs/20261209-1/selection.json: {"files": ["A01/info.yaml", ...]}
+# Inspect audit.csv and command logs; stage prompts for project decisions.
 chipathon-workflow stage --config workflow.yaml --run runs/20261209-1
 chipathon-workflow build --config workflow.yaml --run runs/20261209-1
 ```
 
-Selection lists exact relative file paths, including explicitly approved
-removals. Override `data_root` and `staging_root` in the workflow YAML to
+Staging records exact approved relative file paths, including approved
+removals, in `selection.json`. A nonempty manually prepared selection remains
+supported; use `--interactive` to review it again. Override `data_root` and `staging_root` in the workflow YAML to
 choose download and staging directories; their defaults are `data` and
 `integration-data`. Both accept absolute paths or paths relative to that YAML.
 Run records must be outside both configured roots. Staging
@@ -649,3 +649,23 @@ by `...` when more exist. Full diagnostics and download progress are retained
 in `<data_root>/.download_logs/<TEAM>.log`. Reused projects retain their logs;
 these operational logs are excluded from staging. Manifest and `download.report`
 warnings remain complete.
+
+Interactive staging shows changed projects with their latest downloaded repo
+commit date/ID and text diffs (binary files get a change summary). Choose
+skip, replace, merge, individual files, or quit. Replace includes obsolete-file
+deletions. Merge copies changed candidate files, retains staged-only files,
+and defaults to preserving an existing LVS configuration, including the
+configured nonstandard path. You can preserve additional files by number.
+Each project's proposed changes require confirmation; no staging files are
+modified until review is complete. Choices are saved automatically in
+`selection.json`; the prior staging tree is backed up before applying them.
+
+After copying selected files, `stage` audits the actual staging tree. Its
+`staging.report` resolves paths and `TOP_LAYOUT` from staged metadata, including
+your locally maintained LVS configurations. The example's `staging_audit`
+command writes `staging-audit.csv` with `--strict`; output also appears in
+`staging_audit---0.log`. Failed audits block integration while retaining the
+staged files and backup. Rerun `stage` or `build` to retry the audit without
+copying files again. Existing workflow YAMLs fall back to their audit command
+with the download report/CSV placeholders replaced by staging equivalents;
+add the explicit `staging_audit` section from the example for custom commands.

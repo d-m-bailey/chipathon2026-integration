@@ -12,7 +12,7 @@ def setup(tmp_path):
     (tmp_path / 'data/A01/info.yaml').write_text('new')
     script = tmp_path / 'record.py'
     script.write_text('import sys\nfrom pathlib import Path\np=Path("order")\np.open("a").write(sys.argv[1]+"\\n")\n')
-    phases = ['download', 'audit', 'integrate', 'project_drc', 'project_lvs', 'top_drc', 'top_lvs']
+    phases = ['download', 'audit', 'audit', 'integrate', 'project_drc', 'project_lvs', 'top_drc', 'top_lvs']
     examples = Path(__file__).resolve().parents[1] / 'examples'
     (tmp_path / 'base_chip.yaml').write_bytes((examples / 'base_chip.yaml').read_bytes())
     (tmp_path / 'chip.yaml').write_text(yaml.safe_dump(dict(
@@ -38,7 +38,7 @@ def test_order_and_resume(tmp_path):
     assert invoke('build') == 0
     assert invoke('build') == 0
     assert (tmp_path / 'order').read_text().splitlines() == [
-        'download', 'audit', 'integrate', 'project_drc', 'project_lvs', 'top_drc', 'top_lvs']
+        'download', 'audit', 'audit', 'integrate', 'project_drc', 'project_lvs', 'top_drc', 'top_lvs']
 
 
 def test_review_hash_guard(tmp_path):
@@ -57,7 +57,7 @@ def test_staged_hash_guard(tmp_path):
     assert invoke('stage') == 0
     (tmp_path / 'integration-data/A01/info.yaml').write_text('modified')
     assert invoke('build') == 1
-    assert (tmp_path / 'order').read_text().splitlines() == ['download', 'audit']
+    assert (tmp_path / 'order').read_text().splitlines() == ['download', 'audit', 'audit']
 
 
 def test_failure_stops_top_checks(tmp_path):
@@ -314,3 +314,89 @@ def test_download_warning_summary_and_complete_project_log(tmp_path, monkeypatch
         '[A02] WARNING: core.v: first missing supply',
         '[A02] WARNING: core.v: second missing supply',
         '[A02] WARNING: other.v: single warning']
+
+
+def test_interactive_merge_preserves_local_config_and_obsolete_files(tmp_path, monkeypatch, capsys):
+    run, invoke = setup(tmp_path)
+    staging = tmp_path / 'integration-data/A01'
+    staging.mkdir(parents=True)
+    (staging / 'lvs_config.json').write_text('local config')
+    (staging / 'obsolete.v').write_text('keep me')
+    (tmp_path / 'data/A01/lvs_config.json').write_text('downloaded config')
+    manifest = {'projects': [{'team': 'A01', 'repository': 'owner/repo',
+        'commit_date': '2026-12-09', 'revision': 'abc123',
+        'lvs_config': {'local_path': str(tmp_path / 'data/A01/lvs_config.json')}}]}
+    (tmp_path / 'data/download_manifest.json').write_text(json.dumps(manifest))
+    assert invoke('prepare') == 0
+    answers = iter(['m', '', '', 'y'])
+    monkeypatch.setattr('builtins.input', lambda prompt: next(answers))
+    assert invoke('stage') == 0
+    assert (staging / 'lvs_config.json').read_text() == 'local config'
+    assert (staging / 'obsolete.v').read_text() == 'keep me'
+    assert (staging / 'info.yaml').read_text() == 'new'
+    assert json.loads((run / 'selection.json').read_text())['files'] == ['A01/info.yaml']
+    screen = capsys.readouterr().out
+    assert '2026-12-09 commit abc123' in screen
+
+
+def test_interactive_replace_deletes_obsolete_files(tmp_path, monkeypatch):
+    run, invoke = setup(tmp_path)
+    staging = tmp_path / 'integration-data/A01'
+    staging.mkdir(parents=True)
+    (staging / 'obsolete.v').write_text('remove me')
+    assert invoke('prepare') == 0
+    answers = iter(['r', 'y'])
+    monkeypatch.setattr('builtins.input', lambda prompt: next(answers))
+    assert invoke('stage') == 0
+    assert not (staging / 'obsolete.v').exists()
+    assert (run / 'staging-before/A01/obsolete.v').read_text() == 'remove me'
+
+
+def test_interactive_decline_makes_no_staging_changes(tmp_path, monkeypatch):
+    run, invoke = setup(tmp_path)
+    assert invoke('prepare') == 0
+    answers = iter(['r', 'n'])
+    monkeypatch.setattr('builtins.input', lambda prompt: next(answers))
+    assert invoke('stage') == 0
+    assert not (tmp_path / 'integration-data').exists()
+    assert json.loads((run / 'selection.json').read_text())['files'] == []
+
+
+def test_staging_report_resolves_preserved_local_layout(tmp_path):
+    from chipathon2026_integration.workflow import audit_staging, snapshot
+    from chipathon2026_integration.gds_project_audit import parse_download_report
+    staging = tmp_path / 'staged'
+    project = staging / 'A01'
+    project.mkdir(parents=True)
+    (project / 'info.yaml').write_text('project:\n  lvs_config: local.json\n')
+    (project / 'local.json').write_text(json.dumps({'TOP_LAYOUT': 'local_top',
+        'LAYOUT_FILE': '$UPRJ_ROOT/local.gds'}))
+    (project / 'local.gds').write_bytes(b'local layout')
+    state = {'steps': {}, 'staged_hashes': snapshot(staging)}
+    config = {'_cwd': str(tmp_path), 'chips': [{'projects': ['A01']}],
+              'commands': {'staging_audit': [[sys.executable, '-c', 'pass']]}}
+    audit_staging(config, staging, tmp_path, state, {})
+    records = parse_download_report(tmp_path / 'staging.report')
+    assert records[0].top_layout == 'local_top'
+    assert records[0].gds_saved == str(project / 'local.gds')
+    assert records[0].fields['lvs_config'] == str(project / 'local.json')
+
+
+def test_staging_audit_failure_blocks_build_and_can_resume(tmp_path):
+    run, invoke = setup(tmp_path)
+    sentinel = tmp_path / 'fail-audit'
+    sentinel.touch()
+    path = tmp_path / 'workflow.yaml'
+    config = yaml.safe_load(path.read_text())
+    config['commands']['staging_audit'] = [[sys.executable, '-c',
+        'from pathlib import Path; raise SystemExit(5 if Path("fail-audit").exists() else 0)']]
+    path.write_text(yaml.safe_dump(config))
+    assert invoke('prepare') == 0
+    (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml']}))
+    assert invoke('stage') == 1
+    assert (tmp_path / 'integration-data/A01/info.yaml').read_text() == 'new'
+    assert invoke('build') == 1
+    assert 'integrate' not in (tmp_path / 'order').read_text()
+    sentinel.unlink()
+    assert invoke('stage') == 0
+    assert invoke('build') == 0

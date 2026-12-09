@@ -16,6 +16,10 @@ commands:
     - [chipathon-audit,
        '{data_root}/download.report', --tech-pdk, '${PDK_ROOT}/${PDK}',
        -o, '{run_root}/audit.csv']
+  staging_audit:
+    - [chipathon-audit, '{staging_report}',
+       --tech-pdk, '${PDK_ROOT}/${PDK}',
+       -o, '{run_root}/staging-audit.csv', --strict]
   integrate:
     # Use an editable package install so bundled source-tree resources resolve.
     # Padring and LVS tools default to the command package's repository/build.

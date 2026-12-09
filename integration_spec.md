@@ -2851,3 +2851,31 @@ exist. Every diagnostic remains in the manifest and owner-facing download
 report. Each attempted project download writes its full progress and warning
 output to `<data_root>/.download_logs/<TEAM>.log`; reused projects retain their
 existing logs. Operational download logs are excluded from staging candidates.
+
+Staging is interactive when `selection.json` is absent or has an empty `files`
+array; `--interactive` forces review of a populated selection. For each
+changed project, show the latest downloaded repository commit date and ID,
+plus staged/downloaded differences. Offer skip, replace, merge, individual
+file selection, and quit. Replace approves all reviewed project changes,
+including deletions. Merge approves candidate copies, preserves staged-only
+files, and defaults to retaining existing `lvs_config.json` or the downloaded
+manifest's configured LVS path. Allow additional files to be preserved.
+Individual file selection requires explicit approval for each copy/deletion.
+Show proposed operations and require confirmation per project. Save choices
+and expanded approved paths to `selection.json` automatically. Complete all
+review before mutating staging; quitting or selecting nothing leaves staging
+unchanged. Existing baseline/candidate hash guards and staging backup apply.
+
+After applying staging selections, run a separate staging audit before any
+integration. Generate `<run_root>/staging.report` from the actual staged
+`info.yaml` and LVS configurations, resolving layout paths and `TOP_LAYOUT`
+from those configurations rather than the candidate download report. Include
+staged projects even when they were not selected for update. Invalid staged
+metadata must remain diagnostic, not be silently skipped. The configured
+`staging_audit` command receives `{staging_report}` and writes a separate
+`staging-audit.csv` and per-command log. The example uses `--strict`.
+For older workflow configurations without `staging_audit`, derive it from the
+download audit command by substituting the staging report and output CSV.
+Staging audit failures retain the staged files and backup, block integration,
+and are retried by `stage` or `build`; successful audits resume only with
+unchanged staged hashes.

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import codecs
+import difflib
 import hashlib
 import json
 import os
@@ -90,6 +91,158 @@ def commands(config: dict, phase: str, values: dict, run: Path, state: dict) -> 
             raise ValueError(f'{key} failed ({returncode}); see {log}')
 
 
+def _show_file_diff(name: str, data: Path, staging: Path) -> None:
+    before, after = staging / name, data / name
+    print(f'\n--- {name} (staged)\n+++ {name} (downloaded)')
+    if not before.exists():
+        print('New file')
+        return
+    if not after.exists():
+        print('Removed from download')
+        return
+    old, new = before.read_bytes(), after.read_bytes()
+    try:
+        if b'\0' in old or b'\0' in new:
+            raise UnicodeError()
+        lines = difflib.unified_diff(old.decode('utf-8').splitlines(keepends=True),
+                                     new.decode('utf-8').splitlines(keepends=True),
+                                     fromfile=str(before), tofile=str(after))
+        sys.stdout.write(''.join(lines))
+        print()
+    except UnicodeError:
+        print(f'Binary files differ ({len(old)} -> {len(new)} bytes)')
+
+
+def _yes(prompt: str, default: bool = False) -> bool:
+    answer = input(prompt + (' [Y/n] ' if default else ' [y/N] ')).strip().casefold()
+    return answer in ('y', 'yes') or (not answer and default)
+
+
+def interactive_selection(state: dict, data: Path, staging: Path, run: Path) -> dict:
+    updates = state.get('repository_updates', {})
+    # Runs prepared before interactive staging did not capture repo metadata.
+    if not updates and (data / 'download_manifest.json').exists():
+        manifest = json.loads((data / 'download_manifest.json').read_text())
+        for project in manifest.get('projects', []):
+            update = dict(project)
+            lvs_path = project.get('lvs_config', {}).get('local_path')
+            if lvs_path:
+                update['lvs_config_path'] = Path(lvs_path).resolve().relative_to(data).as_posix()
+            updates[project['team']] = update
+    groups = {}
+    for name in sorted(state['changes']):
+        owner = name.split('/')[0]
+        if owner == 'export_control':
+            matches = [team for team in updates if Path(name).name.startswith(team + '_')]
+            if len(matches) == 1:
+                owner = matches[0]
+        groups.setdefault(owner, []).append(name)
+    selection = {'files': [], 'decisions': {}}
+    for team, paths in groups.items():
+        update = updates.get(team, {})
+        print(f'\nProject {team}: {update.get("repository", "repository unknown")}')
+        print(f'Last repo update: {update.get("commit_date", "unknown")} '
+              f'commit {update.get("revision", "unknown")}')
+        for name in paths:
+            _show_file_diff(name, data, staging)
+        while True:
+            mode = input('Skip, replace project, merge, select files, or quit? [s/r/m/f/q] ').strip().casefold() or 's'
+            if mode in ('s', 'r', 'm', 'f', 'q'):
+                break
+        if mode == 'q':
+            print('Cancelled; staging unchanged.')
+            return {'files': [], 'decisions': {}, 'cancelled': True}
+        chosen = []
+        if mode == 'r':
+            chosen = paths.copy()
+        elif mode == 'm':
+            present = [name for name in paths if state['changes'][name]['candidate'] is not None]
+            # Existing participant LVS configuration is normally locally maintained.
+            protected = [name for name in present if name in state['baseline']
+                         and (Path(name).name == 'lvs_config.json'
+                              or name == update.get('lvs_config_path'))]
+            chosen = [name for name in present if name not in protected]
+            for name in protected:
+                if _yes(f'Overwrite locally staged {name}?'):
+                    chosen.append(name)
+            print('Merge copies candidate files and retains files absent from the download.')
+            for index, name in enumerate(chosen, 1):
+                print(f'  {index}: {name}')
+            while True:
+                keep = input('Additional file numbers to preserve (comma-separated; Enter for none): ').strip()
+                try:
+                    indices = {int(value.strip()) for value in keep.split(',')} if keep else set()
+                    if any(index < 1 or index > len(chosen) for index in indices):
+                        raise ValueError()
+                    break
+                except ValueError:
+                    print('Enter file numbers from the list.')
+            chosen = [name for index, name in enumerate(chosen, 1) if index not in indices]
+        elif mode == 'f':
+            for name in paths:
+                action = 'Delete' if state['changes'][name]['candidate'] is None else 'Copy'
+                if _yes(f'{action} {name}?'):
+                    chosen.append(name)
+        if chosen:
+            print('\nProposed changes:')
+            for name in chosen:
+                action = 'DELETE' if state['changes'][name]['candidate'] is None else 'COPY'
+                print(f'  {action} {name}')
+            if not _yes(f'Apply these changes for {team}?'):
+                chosen = []
+        selection['files'].extend(chosen)
+        selection['decisions'][team] = {'mode': mode, 'files': chosen}
+    save(run / 'selection.json', selection)
+    return selection
+
+
+def audit_staging(config: dict, staging: Path, run: Path, state: dict, values: dict) -> None:
+    if snapshot(staging) != state['staged_hashes']:
+        raise ValueError('Staged inputs changed before audit')
+    from .lvs import load_lvs_config, resolve_json_variables, normalize_repo_path, get_layout_file
+    report = run / 'staging.report'
+    lines = [f'Data root: {staging}']
+    known = {team for chip in config['chips'] for team in chip['projects']}
+    known.update(path.name for path in staging.iterdir() if path.is_dir() and (path / 'info.yaml').exists())
+    for team in sorted(known):
+        root = staging / team
+        if not root.is_dir():
+            continue
+        info_path = root / 'info.yaml'
+        lvs_path = root / 'lvs_config.json'
+        layout = root / '__missing_layout__.gds'
+        top = ''
+        error = None
+        try:
+            info = yaml.safe_load(info_path.read_text())
+            lvs_path = root / normalize_repo_path(info['project']['lvs_config'])
+            lvs = load_lvs_config(lvs_path)
+            layout = root / normalize_repo_path(get_layout_file(lvs))
+            top = resolve_json_variables(lvs).get('TOP_LAYOUT', '')
+        except (IntegrationError, OSError, KeyError, TypeError, yaml.YAMLError, ValueError) as exc:
+            error = ' '.join(str(exc).splitlines())
+        lines.extend([f'{team}: staged files', f'  info.yaml: {info_path}',
+                      f'  lvs_config: {lvs_path}', f'  TOP_LAYOUT: {top}',
+                      f'  GDS saved: {layout}'])
+        if error:
+            lines.append(f'  ERROR: {error}')
+    report.write_text('\n'.join(lines) + '\n')
+    audit_config = dict(config)
+    audit_config['commands'] = dict(config['commands'])
+    if 'staging_audit' not in audit_config['commands']:
+        # Keep existing workflow files working, including their PDK/audit options.
+        audit_config['commands']['staging_audit'] = [
+            [arg.replace('{data_root}/download.report', '{staging_report}')
+                .replace('{run_root}/audit.csv', '{run_root}/staging-audit.csv')
+             for arg in command] for command in config['commands']['audit']]
+        for command in audit_config['commands']['staging_audit']:
+            if Path(command[0]).name == 'chipathon-audit' and '--strict' not in command:
+                command.append('--strict')
+    commands(audit_config, 'staging_audit', {**values, 'staging_report': str(report)}, run, state)
+    if snapshot(staging) != state['staged_hashes']:
+        raise ValueError('Staging audit modified staged inputs')
+
+
 def execute(args) -> None:
     config_path = args.config.resolve()
     config = yaml.safe_load(config_path.read_text())
@@ -170,14 +323,41 @@ def execute(args) -> None:
             changes = {k: {'candidate': candidates.get(k), 'staged': baseline.get(k)}
                        for k in sorted(candidates.keys() | baseline.keys())
                        if candidates.get(k) != baseline.get(k)}
-            state.update(candidates=candidates, baseline=baseline, changes=changes)
+            updates = {}
+            manifest_path = data / 'download_manifest.json'
+            if manifest_path.exists():
+                manifest = json.loads(manifest_path.read_text())
+                for project in manifest.get('projects', []):
+                    update = {key: project.get(key, 'unknown') for key in
+                              ('repository', 'commit_date', 'revision')}
+                    lvs_path = project.get('lvs_config', {}).get('local_path')
+                    if lvs_path:
+                        update['lvs_config_path'] = Path(lvs_path).resolve().relative_to(data).as_posix()
+                    updates[project['team']] = update
+            state.update(candidates=candidates, baseline=baseline, changes=changes,
+                         repository_updates=updates)
             save(run / 'state.json', state)
             save(run / 'selection.json', {'files': []})
-            print(f'Review {run / "state.json"}; list approved paths in {run / "selection.json"}')
+            print('Preparation complete. Run stage to review projects interactively.')
         elif args.action == 'stage':
             if state.get('staged_hashes') is not None:
-                raise ValueError('Run already staged')
-            selection = json.loads((run / 'selection.json').read_text())['files']
+                audit_staging(config, staging, run, state, values)
+                return
+            if snapshot(staging) != state['baseline']:
+                raise ValueError('Staging changed since review; prepare a new run')
+            # Check all reviewed candidates before showing differences or taking approvals.
+            current = snapshot(data)
+            for name, change in state['changes'].items():
+                if current.get(name) != change['candidate']:
+                    raise ValueError(f'Candidate changed since review: {name}')
+            selection_path = run / 'selection.json'
+            record = json.loads(selection_path.read_text()) if selection_path.exists() else {'files': []}
+            if args.interactive or not record.get('files'):
+                record = interactive_selection(state, data, staging, run)
+                if not record['files']:
+                    print('No files selected; staging unchanged.')
+                    return
+            selection = record['files']
             if not selection or len(selection) != len(set(selection)):
                 raise ValueError('Select a nonempty list of unique changed relative paths')
             if snapshot(staging) != state['baseline']:
@@ -205,9 +385,11 @@ def execute(args) -> None:
                 raise
             state.update(selected=selection, staged_hashes=snapshot(staging))
             save(state_path, state)
+            audit_staging(config, staging, run, state, values)
         else:
             if 'staged_hashes' not in state or snapshot(staging) != state['staged_hashes']:
                 raise ValueError('Stage reviewed changes first; staged files must remain unchanged')
+            audit_staging(config, staging, run, state, values)
             known_teams = {team for chip in config['chips'] for team in chip['projects']}
             teams = set()
             for name in state['selected']:
@@ -253,11 +435,12 @@ def main(argv=None) -> int:
     parser.add_argument('action', choices=['prepare', 'stage', 'build'])
     parser.add_argument('--config', required=True, type=Path)
     parser.add_argument('--run', required=True, type=Path)
+    parser.add_argument('--interactive', action='store_true', help='review project choices even when a selection file is populated')
     args = parser.parse_args(argv)
     try:
         execute(args)
         return 0
-    except (IntegrationError, OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as exc:
+    except (IntegrationError, OSError, ValueError, KeyError, TypeError, EOFError, yaml.YAMLError) as exc:
         print(f'ERROR: {exc}', file=sys.stderr)
         return 1
 
