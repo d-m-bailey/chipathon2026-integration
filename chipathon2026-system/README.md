@@ -591,3 +591,10 @@ chipathon-audit /path/to/download.report --tech-pdk /path/to/pdks/gf180mcuD -o a
 ```
 
 The original `scripts/gds_project_audit.py` entry point remains supported.
+
+The workflow integration step uses the installed `chipathon-fullchip` command,
+without a checkout-relative Makefile path. Set its padring executable, PDK,
+and LVS tool paths in the workflow YAML. Use an editable install
+(`python3 -m pip install -e /absolute/path/to/chipathon2026-system`) so the
+command can locate its template, KLayout scripts, and vendored fill resources
+in the source tree regardless of the invoking working directory.

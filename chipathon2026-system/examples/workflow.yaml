@@ -13,10 +13,16 @@ commands:
        '{data_root}/download.report', --tech-pdk, /path/to/pdks/gf180mcuD,
        -o, '{run_root}/audit.csv']
   integrate:
-    - [make, -f, padring/chipathon2026-system/Makefile.fullchip,
-       'CHIP_CONFIG={chip_config}', 'DATA_ROOT={staging_root}',
-       'PROJECT_ROOT={run_root}/padframes', 'OUTPUT_ROOT={run_root}/integrated',
-       'LVS_OUTPUT_ROOT={run_root}/integrated/lvs']
+    # Use an editable package install so bundled source-tree resources resolve.
+    # Set external tool/PDK paths for your environment.
+    - [chipathon-fullchip, '{chip_config}',
+       --data-root, '{staging_root}', --project-root, '{run_root}/padframes',
+       --output-root, '{run_root}/integrated',
+       --lvs-output-root, '{run_root}/integrated/lvs',
+       --padring, /path/to/build/padring,
+       --tech-pdk, /path/to/pdks/gf180mcuD,
+       --pdk-root, /path/to/pdks, --pdk, gf180mcuD,
+       --lvs-root, /path/to/build/tools/extra_be_checks]
   project_drc:
     - [chipathon-workflow-check, drc, --manifest, '{run_root}/integrated/lvs/{chip}_lvs_manifest.json',
        --team, '{team}', --output, '{run_root}/checks/{chip}/{team}/drc']
