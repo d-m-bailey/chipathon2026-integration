@@ -2879,3 +2879,10 @@ download audit command by substituting the staging report and output CSV.
 Staging audit failures retain the staged files and backup, block integration,
 and are retried by `stage` or `build`; successful audits resume only with
 unchanged staged hashes.
+
+Root-level `download.report`, `download_manifest.json`, and the `.history/`
+and `.download_logs/` trees are operational files, not participant candidates.
+Exclude them from both sides of change selection. Staging ignores such entries
+in older prepared change records, and candidate review guards do not compare
+those operational download files. Existing staged operational files remain
+untouched by participant staging.

@@ -400,3 +400,22 @@ def test_staging_audit_failure_blocks_build_and_can_resume(tmp_path):
     sentinel.unlink()
     assert invoke('stage') == 0
     assert invoke('build') == 0
+
+
+def test_staged_download_report_is_not_a_candidate_or_review_guard(tmp_path):
+    run, invoke = setup(tmp_path)
+    staging = tmp_path / 'integration-data'
+    staging.mkdir()
+    (staging / 'download.report').write_text('previous operational report')
+    (tmp_path / 'data/download.report').write_text('current operational report')
+    assert invoke('prepare') == 0
+    state = json.loads((run / 'state.json').read_text())
+    assert 'download.report' not in state['changes']
+    # Simulate state produced before the operational-file filtering fix.
+    state['changes']['download.report'] = {'candidate': None, 'staged': state['baseline']['download.report']}
+    (run / 'state.json').write_text(json.dumps(state))
+    (tmp_path / 'data/download.report').write_text('regenerated operational report')
+    (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml']}))
+    assert invoke('stage') == 0
+    assert (staging / 'download.report').read_text() == 'previous operational report'
+    assert (staging / 'A01/info.yaml').read_text() == 'new'

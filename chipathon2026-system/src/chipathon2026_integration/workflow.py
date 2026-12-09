@@ -33,6 +33,11 @@ def expand_environment(argument: str) -> str:
     return re.sub(r'\$\{(?P<braced>[A-Za-z_][A-Za-z0-9_]*)\}|\$(?P<plain>[A-Za-z_][A-Za-z0-9_]*)', replace, argument)
 
 
+def participant_path(name: str) -> bool:
+    return (not name.startswith(('.history/', '.download_logs/'))
+            and name not in ('download_manifest.json', 'download.report'))
+
+
 def snapshot(root: Path) -> dict[str, str]:
     result = {}
     if root.exists():
@@ -319,10 +324,10 @@ def execute(args) -> None:
             candidates, baseline = snapshot(data), snapshot(staging)
             # Operational metadata/history are not participant staging inputs.
             candidates = {k: v for k, v in candidates.items()
-                          if not k.startswith(('.history/', '.download_logs/')) and k not in ('download_manifest.json', 'download.report')}
+                          if participant_path(k)}
             changes = {k: {'candidate': candidates.get(k), 'staged': baseline.get(k)}
                        for k in sorted(candidates.keys() | baseline.keys())
-                       if candidates.get(k) != baseline.get(k)}
+                       if participant_path(k) and candidates.get(k) != baseline.get(k)}
             updates = {}
             manifest_path = data / 'download_manifest.json'
             if manifest_path.exists():
@@ -340,6 +345,9 @@ def execute(args) -> None:
             save(run / 'selection.json', {'files': []})
             print('Preparation complete. Run stage to review projects interactively.')
         elif args.action == 'stage':
+            # Older prepared runs may include staged operational files as deletions.
+            state['changes'] = {name: change for name, change in state['changes'].items()
+                                if participant_path(name)}
             if state.get('staged_hashes') is not None:
                 audit_staging(config, staging, run, state, values)
                 return
@@ -352,6 +360,7 @@ def execute(args) -> None:
                     raise ValueError(f'Candidate changed since review: {name}')
             selection_path = run / 'selection.json'
             record = json.loads(selection_path.read_text()) if selection_path.exists() else {'files': []}
+            record['files'] = [name for name in record.get('files', []) if participant_path(name)]
             if args.interactive or not record.get('files'):
                 record = interactive_selection(state, data, staging, run)
                 if not record['files']:
