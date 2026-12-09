@@ -822,3 +822,49 @@ def test_staging_cache_rechecks_only_needed_phase_and_missing_artifacts(tmp_path
     validate_projects(config, staging, tmp_path, state, values, report)
     assert calls[-1] == 'project_drc'
     assert len(calls) == 4
+
+
+def test_prepare_partial_download_allows_staging_good_projects(tmp_path, monkeypatch):
+    run, invoke = setup(tmp_path)
+    staging = tmp_path / 'integration-data/B02'
+    staging.mkdir(parents=True)
+    (staging / 'info.yaml').write_text('known good staged data')
+    script = tmp_path / 'partial.py'
+    script.write_text('''import json
+from pathlib import Path
+data = Path('data').resolve()
+(data / 'B02_failed').mkdir(exist_ok=True)
+(data / 'B02_failed/info.yaml').write_text('incomplete')
+(data / 'download_manifest.json').write_text(json.dumps({
+    'status': 'partial', 'data_root': str(data), 'projects': [],
+    'failures': [{'team': 'B02', 'error': 'download failed'}]}))
+(data / 'download.report').write_text('partial report')
+raise SystemExit(1)
+''')
+    path = tmp_path / 'workflow.yaml'
+    config = yaml.safe_load(path.read_text())
+    config['commands']['download'] = [[sys.executable, str(script)]]
+    path.write_text(yaml.safe_dump(config))
+    assert invoke('prepare') == 0
+    state = json.loads((run / 'state.json').read_text())
+    assert state['unavailable_projects'] == ['B02']
+    assert set(state['changes']) == {'A01/info.yaml'}
+    assert state['steps']['download---0']['returncode'] == 1
+    (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml']}))
+    assert invoke('stage') == 0
+    assert (staging / 'info.yaml').read_text() == 'known good staged data'
+    assert not (tmp_path / 'integration-data/B02_failed').exists()
+
+
+def test_prepare_does_not_accept_stale_manifest_after_download_failure(tmp_path):
+    run, invoke = setup(tmp_path)
+    data = tmp_path / 'data'
+    (data / 'download_manifest.json').write_text(json.dumps({
+        'status': 'partial', 'data_root': str(data), 'failures': [{'team': 'B02'}]}))
+    (data / 'download.report').write_text('stale')
+    path = tmp_path / 'workflow.yaml'
+    config = yaml.safe_load(path.read_text())
+    config['commands']['download'] = [[sys.executable, '-c', 'raise SystemExit(1)']]
+    path.write_text(yaml.safe_dump(config))
+    assert invoke('prepare') == 1
+    assert 'candidates' not in json.loads((run / 'state.json').read_text())

@@ -40,6 +40,20 @@ def participant_path(name: str) -> bool:
             and name not in ('download_manifest.json', 'download.report'))
 
 
+def available_candidate(name: str, unavailable: set[str]) -> bool:
+    owner = name.split('/')[0]
+    if not participant_path(name) or owner.endswith('_failed') or owner in unavailable:
+        return False
+    return not (owner == 'export_control' and any(Path(name).name.startswith(team + '_') for team in unavailable))
+
+
+def unavailable_projects(data: Path) -> set[str]:
+    path = data / 'download_manifest.json'
+    if not path.exists():
+        return set()
+    return {entry['team'] for entry in json.loads(path.read_text()).get('failures', [])}
+
+
 def snapshot(root: Path) -> dict[str, str]:
     result = {}
     if root.exists():
@@ -417,15 +431,38 @@ def execute(args) -> None:
         if args.action == 'prepare':
             if 'candidates' in state:
                 raise ValueError('This run is already prepared; use a new run directory')
-            commands(config, 'download', values, run, state)
+            manifest_path = data / 'download_manifest.json'
+            report_path = data / 'download.report'
+            for template in config['commands']['download']:
+                argv = [arg.format_map(values) for arg in template]
+                if '--report' in argv:
+                    report_path = Path(argv[argv.index('--report') + 1])
+                    if not report_path.is_absolute():
+                        report_path = config_path.parent / report_path
+            previous_files = {path: path.stat().st_mtime_ns if path.exists() else None
+                              for path in (manifest_path, report_path)}
+            try:
+                commands(config, 'download', values, run, state)
+            except ValueError:
+                fresh = all(path.is_file() and path.stat().st_mtime_ns != timestamp
+                            for path, timestamp in previous_files.items())
+                manifest = json.loads(manifest_path.read_text()) if fresh else {}
+                if (not fresh or manifest.get('status') != 'partial' or not manifest.get('failures')
+                        or Path(manifest.get('data_root', '')).resolve() != data):
+                    raise
+                state['download_failures'] = manifest['failures']
+                print('Download partially completed; preserving staged versions of failed projects: '
+                      + ', '.join(entry['team'] for entry in manifest['failures']))
             commands(config, 'audit', values, run, state)
             candidates, baseline = snapshot(data), snapshot(staging)
             # Operational metadata/history are not participant staging inputs.
+            unavailable = unavailable_projects(data)
+            state['unavailable_projects'] = sorted(unavailable)
             candidates = {k: v for k, v in candidates.items()
-                          if participant_path(k)}
+                          if available_candidate(k, unavailable)}
             changes = {k: {'candidate': candidates.get(k), 'staged': baseline.get(k)}
                        for k in sorted(candidates.keys() | baseline.keys())
-                       if participant_path(k) and candidates.get(k) != baseline.get(k)}
+                       if available_candidate(k, unavailable) and candidates.get(k) != baseline.get(k)}
             updates = {}
             manifest_path = data / 'download_manifest.json'
             if manifest_path.exists():
@@ -448,12 +485,15 @@ def execute(args) -> None:
             repeated = state.get('staged_hashes') is not None or bool(state.get('stage_attempts'))
             previous_staged = state.get('staged_hashes')
             baseline = snapshot(staging)
-            current = {name: digest for name, digest in snapshot(data).items() if participant_path(name)}
+            unavailable = unavailable_projects(data)
+            state['unavailable_projects'] = sorted(unavailable)
+            current = {name: digest for name, digest in snapshot(data).items()
+                       if available_candidate(name, unavailable)}
             review_changed = current != state['candidates'] or baseline != state['baseline']
             state.update(candidates=current, baseline=baseline,
                          changes={name: {'candidate': current.get(name), 'staged': baseline.get(name)}
                                   for name in sorted(current.keys() | baseline.keys())
-                                  if participant_path(name) and current.get(name) != baseline.get(name)})
+                                  if available_candidate(name, unavailable) and current.get(name) != baseline.get(name)})
             # Refresh repository dates for each new review.
             state['repository_updates'] = {}
             if previous_staged is not None and baseline != previous_staged:
@@ -473,7 +513,8 @@ def execute(args) -> None:
                 return
             selection_path = run / 'selection.json'
             record = json.loads(selection_path.read_text()) if selection_path.exists() else {'files': []}
-            record['files'] = [name for name in record.get('files', []) if participant_path(name)]
+            record['files'] = [name for name in record.get('files', [])
+                               if available_candidate(name, unavailable)]
             if repeated or review_changed or args.interactive or not record.get('files'):
                 record = interactive_selection(state, data, staging, run)
                 if not record['files']:

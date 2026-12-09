@@ -743,3 +743,11 @@ remain in build; project DRC is no longer repeated after integration.
 Project DRC defaults to `--decks all,-cup,-density,-dummy`, excluding density
 and dummy COMP/metal/poly2 checks. Top-level DRC keeps `all,-cup`, including
 those checks. An explicit `--decks` overrides either default.
+
+`prepare` now continues after a partial project download failure when the
+downloader has written a fresh manifest and report. It retains the failure
+logs and audits available successful projects. Failed projects and partial
+`TEAM_failed` directories are excluded from staging choices; their existing
+staged files are preserved instead of being proposed for deletion. Those
+staged versions can still pass validation and be used for integration.
+Global download failures without fresh results remain fatal.

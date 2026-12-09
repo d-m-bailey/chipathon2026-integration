@@ -3008,3 +3008,18 @@ where `dummy` selects all three dummy rule families, including every metal
 level. Preserve the existing cup exclusion. Top-level DRC retains `all,-cup`
 and therefore includes density and dummy checks. Explicit `--decks` remains
 available to override these defaults. Do not modify installed PDK rule files.
+
+Preparation may succeed with partial downloads. A nonzero download result is
+recoverable only when that invocation wrote a fresh partial manifest and
+report for the configured data root and recorded project failures. Preserve
+the failed command's actual exit code and diagnostics in run state, continue
+the download audit for available successful projects, and allow staging.
+A stale manifest/report or a global failure without fresh partial results
+remains fatal. Honor an explicit download `--report` destination.
+
+Exclude failed projects, their `<TEAM>_failed` partial directories and their
+export documents from candidate selection. Missing or incomplete downloads
+must not create deletion proposals for those projects' existing staged files.
+Stage/build validation uses the actual staged files, allowing retained good
+versions to be audited, checked and integrated. A project without usable staged
+inputs still fails its own validation or integration requirements normally.
