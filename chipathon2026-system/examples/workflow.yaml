@@ -4,14 +4,12 @@
 data_root: data
 staging_root: integration-data
 chips:
-  - name: example_chip
-    config: example_chip.yaml
-    projects: [A01, A02]
+  - config: example_chip.yaml
 commands:
   download:
     - [chipathon-download-data, repo.list, --data-root, '{data_root}', --incremental]
   audit:
-    - [python3, padring/chipathon2026-system/scripts/gds_project_audit.py,
+    - [chipathon-audit,
        '{data_root}/download.report', --tech-pdk, /path/to/pdks/gf180mcuD,
        -o, '{run_root}/audit.csv']
   integrate:

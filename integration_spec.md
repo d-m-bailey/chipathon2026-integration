@@ -2601,8 +2601,11 @@ error.
 
 ### **32\. GDS project audit**
 
-The repository provides `chipathon2026-system/scripts/gds_project_audit.py` to
-audit successfully downloaded project layouts. This section is the sole
+The installed `chipathon-audit` command audits successfully downloaded project
+layouts from any working directory. Its KLayout inspection helper must be
+included in the installed package, without dependence on a source checkout.
+The repository's `chipathon2026-system/scripts/gds_project_audit.py` entry
+point remains supported. This section is the sole
 authoritative specification for that audit; no separate audit specification is
 maintained.
 
@@ -2772,7 +2775,14 @@ changes against staging. The user selects changed relative paths in the run's
 changed candidate or baseline hashes, preserves the previous staging tree,
 and applies only selected files. The run records accepted input hashes.
 
-Build uses staged inputs and explicit chip-to-project mappings to run affected
+Each workflow `chips` entry contains only `config`, a path to an integration
+YAML relative to the workflow YAML (or absolute). Chip names and project
+membership come exclusively from those integration YAMLs through the existing
+integration parser. Duplicate workflow-level name/project declarations are
+rejected. Referenced integration and base-chip YAML hashes participate in the
+run configuration identity so edits invalidate resume.
+
+Build uses staged inputs and the referenced chip YAMLs to run affected
 integrations first, then updated individual project DRC and LVS, then affected
 top-level DRC and LVS. Integrations generate the project LVS configurations
 consumed by validation. Commands are configured as argument arrays, without

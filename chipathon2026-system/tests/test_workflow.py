@@ -13,8 +13,15 @@ def setup(tmp_path):
     script = tmp_path / 'record.py'
     script.write_text('import sys\nfrom pathlib import Path\np=Path("order")\np.open("a").write(sys.argv[1]+"\\n")\n')
     phases = ['download', 'audit', 'integrate', 'project_drc', 'project_lvs', 'top_drc', 'top_lvs']
+    examples = Path(__file__).resolve().parents[1] / 'examples'
+    (tmp_path / 'base_chip.yaml').write_bytes((examples / 'base_chip.yaml').read_bytes())
+    (tmp_path / 'chip.yaml').write_text(yaml.safe_dump(dict(
+        schema_version=2, base_chip='base_chip.yaml',
+        chip=dict(name='chip', minimum_project_gap_um=10),
+        projects=[dict(team='A01', variant='A', quadrant='NW')],
+    )))
     config = tmp_path / 'workflow.yaml'
-    config.write_text(yaml.safe_dump(dict(chips=[dict(name='chip', config='chip.yaml', projects=['A01'])],
+    config.write_text(yaml.safe_dump(dict(chips=[dict(config='chip.yaml')],
                                         commands={p: [[sys.executable, str(script), p]] for p in phases})))
     run = tmp_path / 'run'
     def invoke(action):
@@ -167,3 +174,25 @@ def test_incremental_cli_rewrites_complete_report_in_repo_order(tmp_path, monkey
     expected = tmp_path / 'expected.report'
     write_download_report(expected, manifest)
     assert explicit.read_text() == expected.read_text()
+
+
+def test_chip_yaml_change_invalidates_run(tmp_path):
+    run, invoke = setup(tmp_path)
+    assert invoke('prepare') == 0
+    chip_path = tmp_path / 'chip.yaml'
+    chip = yaml.safe_load(chip_path.read_text())
+    chip['chip']['name'] = 'renamed_chip'
+    chip_path.write_text(yaml.safe_dump(chip))
+    (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml']}))
+    assert invoke('stage') == 1
+    assert not (tmp_path / 'integration-data').exists()
+
+
+def test_workflow_rejects_duplicate_chip_metadata(tmp_path):
+    run, invoke = setup(tmp_path)
+    path = tmp_path / 'workflow.yaml'
+    config = yaml.safe_load(path.read_text())
+    config['chips'][0]['projects'] = ['B02']
+    path.write_text(yaml.safe_dump(config))
+    assert invoke('prepare') == 1
+    assert not (tmp_path / 'order').exists()

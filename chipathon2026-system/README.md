@@ -540,8 +540,9 @@ The example base-chip YAML mirrors this table for full-chip placement.
 
 Install the package to expose `chipathon-workflow`. Copy and adapt
 [`examples/workflow.yaml`](examples/workflow.yaml) in your working directory.
-Paths resolve relative to that configuration. Set the chip/project membership
-and check commands to match your environment. Commands are argv arrays; use a
+Paths resolve relative to that configuration. List chip YAML paths under `chips` as `- config: chip1.yaml`; chip names and
+project membership are read from those files. Set the check commands to match
+your environment. Commands are argv arrays; use a
 wrapper for shell pipelines. DRC wrappers must inspect the report and return
 nonzero for violations, since KLayout itself can exit successfully after
 finding violations. The included `chipathon-workflow-check` consumes the standalone configs and
@@ -581,3 +582,12 @@ Incremental downloads also regenerate the complete owner-facing
 `download.report`, including reused projects and current failures in repo-list
 order, with the same field order, checksums, warnings, and overall totals.
 `--report` selects an alternate report destination.
+
+The installed `chipathon-audit` command runs the project audit from any working
+directory, with its KLayout inspection helper included in the package:
+
+```sh
+chipathon-audit /path/to/download.report --tech-pdk /path/to/pdks/gf180mcuD -o audit.csv
+```
+
+The original `scripts/gds_project_audit.py` entry point remains supported.

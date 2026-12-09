@@ -12,6 +12,9 @@ import sys
 
 import yaml
 
+from .errors import IntegrationError
+from .fullchip import load_chip_request
+
 
 def snapshot(root: Path) -> dict[str, str]:
     result = {}
@@ -56,6 +59,23 @@ def execute(args) -> None:
     config_path = args.config.resolve()
     config = yaml.safe_load(config_path.read_text())
     config['_cwd'] = str(config_path.parent)
+    chip_entries = config.get('chips')
+    if not isinstance(chip_entries, list) or not chip_entries:
+        raise ValueError('chips must be a nonempty list of config references')
+    chips = []
+    referenced_hashes = {}
+    for entry in chip_entries:
+        if not isinstance(entry, dict) or set(entry) != {'config'}:
+            raise ValueError('Each chips entry must contain only config; name and projects come from the chip YAML')
+        chip_path = (config_path.parent / entry['config']).resolve()
+        chip = load_chip_request(chip_path)
+        if any(existing['name'] == chip.name for existing in chips):
+            raise ValueError(f'Duplicate chip name: {chip.name}')
+        chips.append(dict(config=str(chip_path), name=chip.name,
+                          projects=[project.team for project in chip.projects]))
+        for path in (chip_path, chip.base_chip.path):
+            referenced_hashes[str(path)] = hashlib.sha256(path.read_bytes()).hexdigest()
+    config['chips'] = chips
     data = (config_path.parent / config.get('data_root', 'data')).resolve()
     staging = (config_path.parent / config.get('staging_root', 'integration-data')).resolve()
     run = args.run.resolve()
@@ -71,7 +91,7 @@ def execute(args) -> None:
     try:
         state_path = run / 'state.json'
         state = json.loads(state_path.read_text()) if state_path.exists() else {'steps': {}}
-        identity = hashlib.sha256(config_path.read_bytes()).hexdigest()
+        identity = hashlib.sha256(config_path.read_bytes() + json.dumps(referenced_hashes, sort_keys=True).encode()).hexdigest()
         if state.get('config_hash', identity) != identity:
             raise ValueError('Workflow configuration changed; start a new run')
         state['config_hash'] = identity
@@ -172,7 +192,7 @@ def main(argv=None) -> int:
     try:
         execute(args)
         return 0
-    except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as exc:
+    except (IntegrationError, OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as exc:
         print(f'ERROR: {exc}', file=sys.stderr)
         return 1
 
