@@ -776,6 +776,7 @@ def ensure_lvs_root(path: Path) -> str:
         raise ConfigError(f"LVS_ROOT has unexpected origin {remote!r}: {path}")
     if branch != LVS_BRANCH:
         raise ConfigError(f"LVS_ROOT must use branch {LVS_BRANCH}, found {branch or 'detached HEAD'}")
+    subprocess.run(["git", "-C", str(path), "pull", "--ff-only", "origin", LVS_BRANCH], check=True)
     return subprocess.run(["git", "-C", str(path), "rev-parse", "HEAD"], check=True, text=True, capture_output=True).stdout.strip()
 
 

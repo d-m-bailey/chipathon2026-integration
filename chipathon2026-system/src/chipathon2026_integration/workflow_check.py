@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 
 from .errors import IntegrationError
 from .fullchip import file_sha256
-from .fullchip_lvs import run_lvs
+from .fullchip_lvs import run_lvs, ensure_lvs_root
 from .lvs import load_lvs_config, resolve_json_variables
 
 
@@ -43,6 +43,7 @@ def main(argv=None):
         for key, child in [('WORK_ROOT', 'work'), ('LOG_ROOT', 'logs'), ('SIGNOFF_ROOT', 'signoff')]:
             env[key] = str(output / child)
         if args.check == 'lvs':
+            ensure_lvs_root(Path(env['LVS_ROOT']))
             return run_lvs(config, Path(env['LVS_ROOT']), Path(env['WORK_ROOT']),
                            Path(env['LOG_ROOT']), Path(env['SIGNOFF_ROOT']),
                            Path(env['PDK_ROOT']), env['PDK'], environment=env,
@@ -64,7 +65,7 @@ def main(argv=None):
         count = len(tree.findall('.//items/item'))
         print(f'DRC violations: {count}; report: {report}')
         return 1 if count else 0
-    except (IntegrationError, OSError, ValueError, KeyError, ET.ParseError) as exc:
+    except (IntegrationError, OSError, ValueError, KeyError, ET.ParseError, subprocess.CalledProcessError) as exc:
         print(f'ERROR: {exc}', file=sys.stderr)
         return 1
 

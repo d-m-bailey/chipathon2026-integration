@@ -2942,3 +2942,10 @@ PDK LEF/layer-property inputs, tool identity and generation options. Missing,
 changed or untracked outputs rebuild. Record input and output SHA-256 hashes
 in the variant directory only after successful generation. Workflow invokes
 this freshness check before auditing even when its earlier DEF command passed.
+
+Whenever integration or an LVS command sets up `extra_be_checks`, validate its
+origin and required branch, then run `git pull --ff-only origin wafer.space-run1`
+before using it. Missing checkouts are cloned first. Pull failure is a command
+failure; do not silently use stale tools or reset local modifications. Record
+the revision after the pull. Project and top-level workflow LVS checks use
+the same setup behavior.

@@ -1077,3 +1077,26 @@ def test_missing_export_document_keeps_successful_project(tmp_path, monkeypatch,
     write_download_report(report, {"data_root": str(tmp_path), "projects": [project], "failures": []})
     assert "export_control: NOT FOUND: docs/export.pdf" in report.read_text()
     assert "Successful: 1" in report.read_text()
+
+
+def test_lvs_setup_always_pulls_before_recording_revision(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from chipathon2026_integration import fullchip_lvs as module
+    root = tmp_path / 'extra_be_checks'
+    (root / '.git').mkdir(parents=True)
+    calls = []
+    def run(argv, **kwargs):
+        calls.append(argv)
+        if 'remote.origin.url' in argv:
+            value = module.LVS_REPOSITORY
+        elif '--show-current' in argv:
+            value = module.LVS_BRANCH
+        else:
+            value = 'updated-sha'
+        return SimpleNamespace(stdout=value + '\n')
+    monkeypatch.setattr(module.subprocess, 'run', run)
+    assert module.ensure_lvs_root(root) == 'updated-sha'
+    assert calls[-2] == ['git', '-C', str(root), 'pull', '--ff-only', 'origin', module.LVS_BRANCH]
+    assert calls[-1][-2:] == ['rev-parse', 'HEAD']
+    module.ensure_lvs_root(root)
+    assert sum('pull' in command for command in calls) == 2

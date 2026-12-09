@@ -709,3 +709,8 @@ block geometry and other generation inputs reuse the existing DEF/interface
 pair; changed inputs or missing/modified outputs rebuild it. Build fingerprints
 are saved in each variant's `.def_build.json`. Existing artifacts without a
 fingerprint rebuild once. Workflow reruns this lightweight check before audits.
+
+LVS tool setup always pulls `extra_be_checks` with `--ff-only` from the required
+`wafer.space-run1` branch after validating the checkout. Missing tools are cloned
+first. Integration and project/top-level LVS commands fail if the pull fails;
+local changes are not reset.
