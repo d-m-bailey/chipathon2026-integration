@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import codecs
 import hashlib
 import json
 import os
@@ -62,12 +63,31 @@ def commands(config: dict, phase: str, values: dict, run: Path, state: dict) -> 
         log = run / f'{key}.log'
         state['steps'][key] = {'argv': argv, 'status': 'running', 'log': str(log)}
         save(run / 'state.json', state)
-        with log.open('w') as output:
-            result = subprocess.run(argv, cwd=config['_cwd'], stdout=output, stderr=subprocess.STDOUT)
-        state['steps'][key].update(returncode=result.returncode, status='pass' if result.returncode == 0 else 'fail')
+        print(f'Running {key}; log: {log}', flush=True)
+        with log.open('wb') as output:
+            with subprocess.Popen(
+                argv, cwd=config['_cwd'], stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                env={**os.environ, 'PYTHONUNBUFFERED': '1'},
+            ) as process:
+                decoder = codecs.getincrementaldecoder('utf-8')(errors='replace')
+                try:
+                    while chunk := process.stdout.read1(8192):
+                        output.write(chunk)
+                        output.flush()
+                        sys.stdout.write(decoder.decode(chunk))
+                        sys.stdout.flush()
+                    sys.stdout.write(decoder.decode(b'', final=True))
+                    sys.stdout.flush()
+                    returncode = process.wait()
+                except BaseException:
+                    process.kill()
+                    process.wait()
+                    raise
+        state['steps'][key].update(returncode=returncode, status='pass' if returncode == 0 else 'fail')
         save(run / 'state.json', state)
-        if result.returncode:
-            raise ValueError(f'{key} failed ({result.returncode}); see {log}')
+        if returncode:
+            raise ValueError(f'{key} failed ({returncode}); see {log}')
 
 
 def execute(args) -> None:
@@ -146,7 +166,7 @@ def execute(args) -> None:
             candidates, baseline = snapshot(data), snapshot(staging)
             # Operational metadata/history are not participant staging inputs.
             candidates = {k: v for k, v in candidates.items()
-                          if not k.startswith('.history/') and k not in ('download_manifest.json', 'download.report')}
+                          if not k.startswith(('.history/', '.download_logs/')) and k not in ('download_manifest.json', 'download.report')}
             changes = {k: {'candidate': candidates.get(k), 'staged': baseline.get(k)}
                        for k in sorted(candidates.keys() | baseline.keys())
                        if candidates.get(k) != baseline.get(k)}

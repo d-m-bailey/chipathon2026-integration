@@ -2839,3 +2839,15 @@ uses the selected block table; integration receives the same table through
 `CHIPATHON_BLOCK_DATA`. Explicit repository-list and effective block-table
 contents participate in run identity. Defaults are `repo.list` beside the
 workflow YAML and the package's configured block table, respectively.
+
+Workflow commands stream combined standard output and standard error to the
+terminal while retaining the same output in each command's log. Logs are
+flushed as output arrives. Each command's actual exit status determines
+success or failure; output streaming must not mask validation failures.
+
+Overall download output emits at most one source-quality warning per source
+file, using the first diagnostic and appending ` ...` when multiple diagnostics
+exist. Every diagnostic remains in the manifest and owner-facing download
+report. Each attempted project download writes its full progress and warning
+output to `<data_root>/.download_logs/<TEAM>.log`; reused projects retain their
+existing logs. Operational download logs are excluded from staging candidates.

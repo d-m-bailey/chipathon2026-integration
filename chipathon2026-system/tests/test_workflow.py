@@ -277,3 +277,40 @@ def test_explicit_repo_list_and_block_table_parameters(tmp_path):
         str(tmp_path / 'custom.repos'), str(tmp_path / 'custom.blocks')]
     (tmp_path / 'custom.repos').write_text('A01 owner/changed\n')
     assert invoke('stage') == 1
+
+
+def test_command_output_reaches_screen_and_log_with_failure_status(tmp_path, capsys):
+    from chipathon2026_integration.workflow import commands
+    config = {'_cwd': str(tmp_path), 'commands': {'audit': [[sys.executable, '-c',
+        'import sys; print("progress", flush=True); print("diagnostic", file=sys.stderr); sys.exit(7)']]}}
+    state = {'steps': {}}
+    import pytest
+    with pytest.raises(ValueError, match=r'failed \(7\)'):
+        commands(config, 'audit', {}, tmp_path, state)
+    screen = capsys.readouterr().out
+    log = (tmp_path / 'audit---0.log').read_text()
+    assert log == 'progress\ndiagnostic\n'
+    assert log in screen
+    assert state['steps']['audit---0']['returncode'] == 7
+
+
+def test_download_warning_summary_and_complete_project_log(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+    from chipathon2026_integration import fullchip_lvs as downloader
+    def download(*args, **kwargs):
+        print('downloading A02')
+        downloader._print_source_warnings('A02', 'core.v', [
+            {'message': 'first missing supply'}, {'message': 'second missing supply'}])
+        downloader._print_source_warnings('A02', 'other.v', [{'message': 'single warning'}])
+        return {'team': 'A02'}
+    monkeypatch.setattr(downloader, '_download_project', download)
+    downloader._download_with_log(None, SimpleNamespace(team='A02'), tmp_path, {})
+    captured = capsys.readouterr()
+    assert captured.err.splitlines() == [
+        '[A02] WARNING: core.v: first missing supply ...',
+        '[A02] WARNING: other.v: single warning']
+    log = (tmp_path / '.download_logs/A02.log').read_text()
+    assert log.splitlines() == ['downloading A02',
+        '[A02] WARNING: core.v: first missing supply',
+        '[A02] WARNING: core.v: second missing supply',
+        '[A02] WARNING: other.v: single warning']

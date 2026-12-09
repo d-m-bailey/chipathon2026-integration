@@ -638,3 +638,14 @@ block_data: blocks.data
 Both paths resolve relative to the workflow YAML, or may be absolute. The
 example passes `{repo_list}` to download and `{block_data}` to integration via
 `CHIPATHON_BLOCK_DATA`; workflow chip discovery uses that same block table.
+
+All workflow phases stream command output to the terminal while also saving
+combined stdout/stderr in per-command logs under the run directory. Each
+command's log location is printed when it starts; failures retain their
+original exit status in `state.json`.
+
+Download screen output shows only the first source warning per file, followed
+by `...` when more exist. Full diagnostics and download progress are retained
+in `<data_root>/.download_logs/<TEAM>.log`. Reused projects retain their logs;
+these operational logs are excluded from staging. Manifest and `download.report`
+warnings remain complete.

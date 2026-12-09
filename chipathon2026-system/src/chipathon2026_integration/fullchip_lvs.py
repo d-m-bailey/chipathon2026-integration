@@ -12,6 +12,7 @@ import time
 import sys
 import tempfile
 import uuid
+from contextlib import redirect_stdout, redirect_stderr
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Iterable
@@ -543,10 +544,7 @@ def _download_project(
                 "message": flag["message"],
             }
             source_warnings.append(warning)
-            print(
-                f"[{repo.team}] WARNING: {relative}: {flag['message']}",
-                file=sys.stderr, flush=True,
-            )
+        _print_source_warnings(repo.team, relative, flags)
         if spice:
             pattern = r'''(?im)^\s*\.(?:include|inc)\s+(?:"([^"]+)"|'([^']+)'|([^\s]+))'''
             for match in re.finditer(pattern, data.decode("utf-8", errors="replace")):
@@ -609,6 +607,45 @@ def _download_project(
                         "local_path": str(layout_path), "size": len(gds_data),
                         "sha256": hashlib.sha256(gds_data).hexdigest()},
     }
+
+
+
+def _print_source_warnings(team, relative, flags):
+    project_log = getattr(sys.stderr, 'project_log', None)
+    if project_log is not None:
+        for flag in flags:
+            print(f"[{team}] WARNING: {relative}: {flag['message']}",
+                  file=project_log, flush=True)
+    if flags:
+        suffix = ' ...' if len(flags) > 1 else ''
+        print(f"[{team}] WARNING: {relative}: {flags[0]['message']}{suffix}",
+              file=getattr(sys.stderr, 'console', sys.stderr), flush=True)
+
+
+class _ProjectDownloadStream:
+    def __init__(self, console, project_log):
+        self.console = console
+        self.project_log = project_log
+
+    def write(self, text):
+        self.project_log.write(text)
+        return self.console.write(text)
+
+    def flush(self):
+        self.project_log.flush()
+        self.console.flush()
+
+
+def _download_with_log(session, repo, data_root, report_fields, **kwargs):
+    log_path = data_root / '.download_logs' / f'{repo.team}.log'
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    with log_path.open('w', encoding='utf-8') as log:
+        with redirect_stdout(_ProjectDownloadStream(sys.stdout, log)), redirect_stderr(_ProjectDownloadStream(sys.stderr, log)):
+            try:
+                return _download_project(session, repo, data_root, report_fields, **kwargs)
+            except Exception as exc:
+                print(f'[{repo.team}] ERROR: {exc}', file=log, flush=True)
+                raise
 
 
 def download_projects(
@@ -674,7 +711,7 @@ def download_projects(
                         archive = data_root / ".history" / str(time.time_ns()) / old.name
                         archive.parent.mkdir(parents=True, exist_ok=True)
                         os.replace(old, archive)
-            projects.append(_download_project(
+            projects.append(_download_with_log(
                 session, repo, data_root, report_fields,
                 **({"resolved_revision": resolved_revision, "branch": branch} if incremental else {}),
             ))
