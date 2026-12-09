@@ -739,3 +739,7 @@ Use `--force-checks` to retry unchanged failures, for example after fixing an
 external dependency. The example's `project_drc` now reads `staging_root`
 directly, so it needs no integrated manifest. Project LVS and top-level checks
 remain in build; project DRC is no longer repeated after integration.
+
+Project DRC defaults to `--decks all,-cup,-density,-dummy`, excluding density
+and dummy COMP/metal/poly2 checks. Top-level DRC keeps `all,-cup`, including
+those checks. An explicit `--decks` overrides either default.

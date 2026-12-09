@@ -24,7 +24,7 @@ def main(argv=None):
     parser.add_argument('--team', help='omit for top-level validation')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--klayout', default='klayout')
-    parser.add_argument('--decks', default='all,-cup')
+    parser.add_argument('--decks', help='override rule tags (projects: all,-cup,-density,-dummy; top level: all,-cup)')
     args = parser.parse_args(argv)
     try:
         if args.data_root is not None:
@@ -72,8 +72,9 @@ def main(argv=None):
         deck = Path(env['PDK_ROOT']) / env['PDK'] / 'libs.tech/klayout/tech/drc/gf180mcu.drc'
         report = output / 'drc.lyrdb'
         report.unlink(missing_ok=True)
+        decks = args.decks if args.decks is not None else ('all,-cup,-density,-dummy' if args.team else 'all,-cup')
         command = [args.klayout, '-b', '-r', str(deck), '-rd', f'input={layout}',
-                   '-rd', f'topcell={top}', '-rd', f'decks={args.decks}', '-rd', f'report={report}']
+                   '-rd', f'topcell={top}', '-rd', f'decks={decks}', '-rd', f'report={report}']
         status = subprocess.run(command, env={**os.environ, **env, 'QT_QPA_PLATFORM': 'offscreen'}).returncode
         if status:
             return status

@@ -3001,3 +3001,10 @@ or modified saved check artifacts also invalidate reuse. `--force-checks`
 reruns checks explicitly. Fingerprints and logs remain per project, so updating
 one project does not require rechecking unchanged projects. This supersedes
 the earlier single staging audit and post-integration project DRC ordering.
+
+Project DRC excludes `density.rb`, `dummy_comp.rb`, `dummy_metal.rb` and
+`dummy_poly2.rb`. Use the GF180 deck's tag selection `all,-cup,-density,-dummy`,
+where `dummy` selects all three dummy rule families, including every metal
+level. Preserve the existing cup exclusion. Top-level DRC retains `all,-cup`
+and therefore includes density and dummy checks. Explicit `--decks` remains
+available to override these defaults. Do not modify installed PDK rule files.

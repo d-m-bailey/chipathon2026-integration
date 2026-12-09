@@ -114,6 +114,7 @@ def test_drc_report_violations_fail_and_public_top(tmp_path, monkeypatch):
         'environment': {'PDK_ROOT': str(tmp_path), 'PDK': 'gf180mcuD'}}))
     def run(argv, **kwargs):
         assert 'topcell=chip' in argv
+        assert 'decks=all,-cup' in argv
         report = Path(next(a.removeprefix('report=') for a in argv if a.startswith('report=')))
         report.write_text('<report-database><items><item/></items></report-database>')
         from types import SimpleNamespace
@@ -641,6 +642,7 @@ def test_project_drc_resolves_home_in_generated_layout_path(tmp_path, monkeypatc
     def run(argv, **kwargs):
         assert f'input={layout}' in argv
         assert 'topcell=sar_adc' in argv
+        assert 'decks=all,-cup,-density,-dummy' in argv
         report = Path(next(arg.removeprefix('report=') for arg in argv if arg.startswith('report=')))
         report.write_text('<report-database><items/></report-database>')
         return SimpleNamespace(returncode=0)
