@@ -468,3 +468,35 @@ def test_files_changed_during_restage_review_are_rejected(tmp_path, monkeypatch)
     monkeypatch.setattr('builtins.input', answer)
     assert invoke('stage') == 1
     assert not (tmp_path / 'integration-data').exists()
+
+
+def test_build_skips_unreferenced_projects_and_deleted_backups(tmp_path, capsys):
+    run, invoke = setup(tmp_path)
+    assert invoke('prepare') == 0
+    (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml']}))
+    assert invoke('stage') == 0
+    path = run / 'state.json'
+    state = json.loads(path.read_text())
+    state['selected'].extend(['A56.1205/old.gds', 'B11.1205/old.gds',
+                              'D04/info.yaml', 'export_control/D04_export.pdf'])
+    path.write_text(json.dumps(state))
+    assert invoke('build') == 0
+    state = json.loads(path.read_text())
+    assert state['affected_chips'] == ['chip']
+    assert 'D04' in state['unreferenced_selections']
+    assert 'A56.1205' in capsys.readouterr().out
+    assert (tmp_path / 'order').read_text().splitlines().count('integrate') == 1
+
+
+def test_build_with_only_unreferenced_selections_has_no_integrations(tmp_path, capsys):
+    run, invoke = setup(tmp_path)
+    assert invoke('prepare') == 0
+    (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml']}))
+    assert invoke('stage') == 0
+    path = run / 'state.json'
+    state = json.loads(path.read_text())
+    state['selected'] = ['D04/info.yaml']
+    path.write_text(json.dumps(state))
+    assert invoke('build') == 0
+    assert 'No configured chips are affected' in capsys.readouterr().out
+    assert 'integrate' not in (tmp_path / 'order').read_text()

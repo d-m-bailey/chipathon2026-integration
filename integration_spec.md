@@ -2899,3 +2899,11 @@ archive their step records and logs and rerun them against the new hashes.
 If no differences remain, report that and reuse a successful staging audit
 only when staged inputs are unchanged. This supersedes the earlier audit-only
 behavior for repeated stage invocations.
+
+Workflow chip lists may reference only a subset of downloaded or staged
+projects. Build ignores selected project/directory names not referenced by
+those chips, including deleted backup directories, and reports them as skipped
+rather than failing. Unreferenced export documents are likewise skipped. Only
+referenced affected projects/chips trigger integration and DRC/LVS. Record
+skipped selections and affected chips in run state; if none are affected,
+report that no integration/check work is required.

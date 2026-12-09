@@ -454,18 +454,30 @@ def execute(args) -> None:
             audit_staging(config, staging, run, state, values)
             known_teams = {team for chip in config['chips'] for team in chip['projects']}
             teams = set()
+            unrelated_exports = []
             for name in state['selected']:
                 owner = name.split('/')[0]
                 if owner == 'export_control':
                     matches = [team for team in known_teams if Path(name).name.startswith(team + '_')]
+                    if not matches:
+                        unrelated_exports.append(name)
+                        continue
                     if len(matches) != 1:
                         raise ValueError(f'Cannot determine export document owner: {name}')
                     owner = matches[0]
                 teams.add(owner)
             affected = [chip for chip in config['chips'] if teams.intersection(chip['projects'])]
-            covered = {team for chip in affected for team in chip['projects']}
-            if teams - covered:
-                raise ValueError(f'Selected paths have no chip mapping: {sorted(teams - covered)}')
+            ignored = sorted(teams - known_teams)
+            if ignored:
+                print('Skipping projects/directories outside this workflow: ' + ', '.join(ignored))
+            if unrelated_exports:
+                print('Skipping export documents outside this workflow: ' + ', '.join(unrelated_exports))
+            teams.intersection_update(known_teams)
+            state['unreferenced_selections'] = ignored + unrelated_exports
+            state['affected_chips'] = [chip['name'] for chip in affected]
+            save(state_path, state)
+            if not affected:
+                print('No configured chips are affected; no integration or DRC/LVS required.')
             for chip in affected:
                 values.update(chip=chip['name'], chip_config=str((config_path.parent / chip['config']).resolve()),
                               base_chip=chip['base_chip'])

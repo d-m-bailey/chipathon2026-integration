@@ -679,3 +679,8 @@ retains `selection-N.json`; applied attempts retain separate backups under
 prior audit/integration/check results, whose logs and step records are archived.
 When no differences remain, staging reports that and retries a failed audit
 or reuses a successful audit with unchanged inputs.
+
+A workflow can cover a subset of staged projects. Build reports and skips
+selected projects, backup directories, and export documents outside its chip
+configurations. They do not cause a missing-chip-mapping error. Only affected
+chips listed by that workflow are integrated and checked.
