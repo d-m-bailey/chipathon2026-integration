@@ -361,6 +361,9 @@ def execute(args) -> None:
     config['_cwd'] = str(config_path.parent)
     config['_jobs'] = args.jobs if args.jobs is not None else config.get('jobs', 4)
     config['_force_checks'] = args.force_checks
+    config['_progress'] = args.progress or config.get('progress', 'auto')
+    if config['_progress'] not in ('auto', 'tty', 'plain'):
+        raise ValueError('progress must be auto, tty, or plain')
     jobs = args.jobs if args.jobs is not None else config.get('jobs', 4)
     if type(jobs) is not int or jobs < 1:
         raise ValueError('jobs must be a positive integer')
@@ -636,6 +639,7 @@ def main(argv=None) -> int:
     parser.add_argument('action', choices=['prepare', 'stage', 'build'])
     parser.add_argument('--config', required=True, type=Path)
     parser.add_argument('--run', required=True, type=Path)
+    parser.add_argument('--progress', choices=['auto', 'tty', 'plain'], help='staging progress rendering (default: auto)')
     parser.add_argument('--force-checks', action='store_true', help='rerun cached staging audits and DRC')
     parser.add_argument('--jobs', type=int, help='parallel build tasks (default: workflow jobs, or 4)')
     parser.add_argument('--interactive', action='store_true', help='review project choices even when a selection file is populated')

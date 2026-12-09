@@ -751,3 +751,11 @@ logs and audits available successful projects. Failed projects and partial
 staged files are preserved instead of being proposed for deletion. Those
 staged versions can still pass validation and be used for integration.
 Global download failures without fresh results remain fatal.
+
+Live progress uses one reusable line per worker, up to `jobs` lines, rather
+than showing every queued project. Completed projects free their worker line
+for the next task. When all tasks finish, the live area is cleared and replaced
+by the ordered project/result list. Every rewritten line is cleared first.
+There is no terminal-height fallback. `auto` uses in-place rendering on TTYs;
+redirected output uses plain transitions. `--progress plain` and
+`--progress tty` remain available as explicit overrides.

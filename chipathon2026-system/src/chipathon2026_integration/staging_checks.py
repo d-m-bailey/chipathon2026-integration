@@ -15,22 +15,54 @@ from concurrent.futures import ThreadPoolExecutor
 
 
 class Display:
-    def __init__(self, teams):
-        self.rows = {team: 'auditing' for team in teams}
+    def __init__(self, teams, mode='auto', jobs=4):
+        self.rows = dict.fromkeys(teams)
         self.lock = threading.Lock()
         self.drawn = False
+        self.emitted = {}
+        self.workers = {}
+        self.slots = min(jobs, len(self.rows))
+        self.width = max(1, shutil.get_terminal_size(fallback=(80, 24)).columns - 1)
+        self.terminal = mode == 'tty' or (mode == 'auto' and sys.stdout.isatty())
+        self.finished = False
 
     def update(self, team, status):
         with self.lock:
             self.rows[team] = status
-            if sys.stdout.isatty():
-                if self.drawn:
-                    sys.stdout.write(f'\033[{len(self.rows)}A')
-                for name, value in self.rows.items():
-                    sys.stdout.write(f'\r\033[2K{name} [{value}]\n')
-                self.drawn = True
-            else:
+            if self.terminal:
+                if not self.drawn:
+                    sys.stdout.write('\r\n' * self.slots)
+                    self.drawn = True
+                worker = threading.get_ident()
+                if worker not in self.workers:
+                    self.workers[worker] = len(self.workers)
+                slot = self.workers[worker]
+                distance = self.slots - slot
+                line = '' if status in ('passed', 'audit error', 'drc error') else f'{team} [{status}]'
+                # Each pool worker owns one reusable row; clear it before writing.
+                sys.stdout.write(f'\033[{distance}F\033[2K' + line[:self.width]
+                                 + f'\033[{distance}E')
+            elif self.emitted.get(team) != status:
                 print(f'{team} [{status}]')
+                self.emitted[team] = status
+            sys.stdout.flush()
+
+    def finish(self):
+        with self.lock:
+            if self.finished:
+                return
+            self.finished = True
+            if self.terminal and self.drawn:
+                sys.stdout.write(f'\033[{self.slots}F')
+                for _ in range(self.slots):
+                    sys.stdout.write('\r\033[2K\r\n')
+                sys.stdout.write(f'\033[{self.slots}F')
+            for team in sorted(self.rows):
+                status = self.rows[team]
+                if status is not None:
+                    prefix = '\r\033[2K' if self.terminal else ''
+                    ending = '\r\n' if self.terminal else '\n'
+                    sys.stdout.write(f'{prefix}{team} [{status}]' + ending)
             sys.stdout.flush()
 
 
@@ -39,7 +71,8 @@ def validate_projects(config, staging, run, state, values, report):
     from .gds_project_audit import parse_download_report
     records = parse_download_report(report)
     teams = [record.team for record in records]
-    display = Display(teams)
+    jobs = config.get('_jobs', config.get('jobs', 4))
+    display = Display(teams, config.get('_progress', config.get('progress', 'auto')), jobs=jobs)
     cache = state.setdefault('project_checks', {})
     # Process inputs and validation code invalidate cached results when changed.
     pdk_files = {}
@@ -169,8 +202,11 @@ def validate_projects(config, staging, run, state, values, report):
         display.update(team, result['status'])
         return passed
 
-    with ThreadPoolExecutor(max_workers=config.get('_jobs', config.get('jobs', 4))) as executor:
-        results = list(executor.map(check, records))
+    try:
+        with ThreadPoolExecutor(max_workers=jobs) as executor:
+            results = list(executor.map(check, records))
+    finally:
+        display.finish()
     # Keep the combined staging CSV alongside per-project reports.
     csvs = [run / 'projects' / team / 'audit.csv' for team in teams]
     header = None

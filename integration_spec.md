@@ -2985,10 +2985,13 @@ longer repeated there. DRC reads staged metadata/GDS directly, without an
 integration-generated LVS manifest. The existing integrated-manifest check
 mode remains supported for LVS and top-level checks.
 
-During staged validation, show one row per project with status `auditing`,
-`drc checking`, `audit error`, `drc error`, or `passed`. Update rows in place on
-interactive terminals; emit status transitions without escape codes on other
-outputs. Detailed subprocess output goes to per-project logs instead of
+During staged validation, show one reusable live row per active worker,
+up to `jobs` rows, with project name and current `auditing` or `drc checking`
+status. Clear a worker's row when its project completes, and reuse the row for
+its next project. Once all tasks finish, clear the live rows and print one
+ordered final row per project with `audit error`, `drc error`, or `passed`.
+Update live rows in place on interactive terminals; emit status transitions
+without escape codes on redirected outputs. Detailed subprocess output goes to per-project logs instead of
 interleaving with the live table. Each project has a separate audit report/CSV;
 combine audit CSV rows into `staging-audit.csv` after validation.
 
@@ -3023,3 +3026,12 @@ must not create deletion proposals for those projects' existing staged files.
 Stage/build validation uses the actual staged files, allowing retained good
 versions to be audited, checked and integrated. A project without usable staged
 inputs still fails its own validation or integration requirements normally.
+
+Live progress allocates at most `min(jobs, project_count)` worker rows, not
+a row for every queued project. Clear the entire row before each update and
+before writing final results, preventing leftover characters. Never switch
+rendering based on the number of projects or terminal height.
+`--progress auto|tty|plain` (or YAML `progress`) selects rendering; auto uses
+in-place rendering on TTYs and plain transitions for redirected output. No
+TERM capability condition is required. Plain output suppresses identical
+status transitions. Final results are sorted by project name.

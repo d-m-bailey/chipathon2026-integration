@@ -774,12 +774,15 @@ def test_project_status_display_repaints_terminal(monkeypatch):
             return True
     terminal = Terminal()
     monkeypatch.setattr(sys, 'stdout', terminal)
-    display = Display(['A01', 'B02'])
+    display = Display(['A01', 'B02'], mode='tty')
     display.update('A01', 'auditing')
     display.update('B02', 'drc checking')
     display.update('A01', 'audit error')
-    assert '\033[2A' in terminal.getvalue()
+    assert '\033[2F' in terminal.getvalue()
+    assert terminal.getvalue().count('B02 [auditing]') == 0
+    assert terminal.getvalue().count('B02 [drc checking]') == 1
     assert 'B02 [drc checking]' in terminal.getvalue()
+    display.finish()
     assert 'A01 [audit error]' in terminal.getvalue()
 
 
@@ -868,3 +871,62 @@ def test_prepare_does_not_accept_stale_manifest_after_download_failure(tmp_path)
     path.write_text(yaml.safe_dump(config))
     assert invoke('prepare') == 1
     assert 'candidates' not in json.loads((run / 'state.json').read_text())
+
+
+def test_progress_dumb_terminal_uses_only_changed_status_lines(monkeypatch):
+    import io
+    from chipathon2026_integration.staging_checks import Display
+    class Terminal(io.StringIO):
+        def isatty(self):
+            return True
+    terminal = Terminal()
+    monkeypatch.setattr(sys, 'stdout', terminal)
+    monkeypatch.setenv('TERM', 'dumb')
+    display = Display(['A01', 'B02'], mode='plain')
+    display.update('A01', 'auditing')
+    display.update('A01', 'auditing')
+    display.update('B02', 'auditing')
+    display.update('A01', 'passed')
+    assert terminal.getvalue().splitlines() == ['A01 [auditing]', 'B02 [auditing]', 'A01 [passed]']
+    assert '\033' not in terminal.getvalue()
+
+
+def test_live_display_reuses_worker_slots_then_prints_sorted_results(monkeypatch):
+    import io
+    import threading
+    from chipathon2026_integration.staging_checks import Display
+    from concurrent.futures import ThreadPoolExecutor
+    terminal = io.StringIO()
+    monkeypatch.setattr(sys, 'stdout', terminal)
+    display = Display(['C03', 'B02', 'A01'], mode='tty', jobs=2)
+    barrier = threading.Barrier(2)
+    def active(team):
+        display.update(team, 'auditing')
+        barrier.wait(timeout=5)
+        display.update(team, 'passed')
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        list(executor.map(active, ['C03', 'B02']))
+        executor.submit(lambda: (display.update('A01', 'drc checking'), display.update('A01', 'drc error'))).result()
+    assert display.slots == 2
+    assert len(display.workers) == 2
+    before = len(terminal.getvalue())
+    display.finish()
+    final = terminal.getvalue()[before:]
+    assert final.index('A01 [drc error]') < final.index('B02 [passed]') < final.index('C03 [passed]')
+    assert final.count('\033[2K') == 5  # Clear both active rows, then every final row.
+    assert '\033[3F' not in terminal.getvalue()
+
+
+def test_progress_uses_jobs_rows_regardless_of_project_count_or_terminal_height(monkeypatch):
+    import io
+    import os
+    from chipathon2026_integration import staging_checks
+    terminal = io.StringIO()
+    monkeypatch.setattr(sys, 'stdout', terminal)
+    monkeypatch.setattr(staging_checks.shutil, 'get_terminal_size', lambda **kwargs: os.terminal_size((40, 2)))
+    display = staging_checks.Display([f'A{index:02}' for index in range(30)], mode='tty', jobs=2)
+    assert display.terminal
+    assert display.slots == 2
+    display.update('A00', 'auditing')
+    assert terminal.getvalue().count('\r\n') == 2
+    assert 'A29' not in terminal.getvalue()
