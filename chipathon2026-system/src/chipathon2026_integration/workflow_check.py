@@ -1,0 +1,73 @@
+"""Run project or top-level checks from integration-generated LVS manifests."""
+from __future__ import annotations
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+
+from .errors import IntegrationError
+from .fullchip import file_sha256
+from .fullchip_lvs import run_lvs
+from .lvs import load_lvs_config, resolve_json_variables
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('check', choices=['drc', 'lvs'])
+    parser.add_argument('--manifest', type=Path, required=True)
+    parser.add_argument('--team', help='omit for top-level validation')
+    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--klayout', default='klayout')
+    parser.add_argument('--decks', default='all,-cup')
+    args = parser.parse_args(argv)
+    try:
+        manifest = json.loads(args.manifest.read_text())
+        for name, digest in manifest['hashes'].items():
+            if file_sha256(Path(name)) != digest:
+                raise ValueError(f'Integration input changed: {name}')
+        env = manifest['environment'].copy()
+        if args.team:
+            matches = [Path(p) for p in manifest['project_configs']
+                       if Path(p).name.casefold() == f'{args.team}_lvs_config.json'.casefold()]
+            if len(matches) != 1:
+                raise ValueError(f'Expected one generated project config for {args.team}')
+            config = matches[0]
+        else:
+            config = Path(manifest['top_config'])
+        output = args.output.resolve()
+        output.mkdir(parents=True, exist_ok=True)
+        # Separate extraction directories prevent project and top-level collisions.
+        for key, child in [('WORK_ROOT', 'work'), ('LOG_ROOT', 'logs'), ('SIGNOFF_ROOT', 'signoff')]:
+            env[key] = str(output / child)
+        if args.check == 'lvs':
+            return run_lvs(config, Path(env['LVS_ROOT']), Path(env['WORK_ROOT']),
+                           Path(env['LOG_ROOT']), Path(env['SIGNOFF_ROOT']),
+                           Path(env['PDK_ROOT']), env['PDK'], environment=env,
+                           force_extraction=True)
+        resolved = resolve_json_variables({**env, **load_lvs_config(config)})
+        layout = Path(resolved['LAYOUT_FILE'])
+        top = resolved['TOP_LAYOUT'] if args.team else manifest['chip_name']
+        if '$' in str(layout) or '$' in top or not layout.is_file():
+            raise ValueError(f'Unresolved or missing DRC layout: {layout}, {top}')
+        deck = Path(env['PDK_ROOT']) / env['PDK'] / 'libs.tech/klayout/tech/drc/gf180mcu.drc'
+        report = output / 'drc.lyrdb'
+        report.unlink(missing_ok=True)
+        command = [args.klayout, '-b', '-r', str(deck), '-rd', f'input={layout}',
+                   '-rd', f'topcell={top}', '-rd', f'decks={args.decks}', '-rd', f'report={report}']
+        status = subprocess.run(command, env={**os.environ, **env, 'QT_QPA_PLATFORM': 'offscreen'}).returncode
+        if status:
+            return status
+        tree = ET.parse(report)
+        count = len(tree.findall('.//items/item'))
+        print(f'DRC violations: {count}; report: {report}')
+        return 1 if count else 0
+    except (IntegrationError, OSError, ValueError, KeyError, ET.ParseError) as exc:
+        print(f'ERROR: {exc}', file=sys.stderr)
+        return 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

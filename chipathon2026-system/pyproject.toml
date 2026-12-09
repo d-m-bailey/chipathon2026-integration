@@ -17,6 +17,8 @@ dependencies = [
 dev = ["pytest>=8"]
 
 [project.scripts]
+chipathon-workflow-check = "chipathon2026_integration.workflow_check:main"
+chipathon-workflow = "chipathon2026_integration.workflow:main"
 chipathon-integrate = "chipathon2026_integration.cli:main"
 chipathon-fullchip = "chipathon2026_integration.fullchip_cli:main"
 chipathon-fullchip-lvs = "chipathon2026_integration.fullchip_lvs_cli:main"

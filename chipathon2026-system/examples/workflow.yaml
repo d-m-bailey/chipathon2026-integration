@@ -1,0 +1,33 @@
+# Copy to your working directory and adapt commands to your installed wrappers.
+# All argv entries are literal; use a wrapper for pipelines or shell setup.
+# Overridable roots: absolute or relative to this YAML file.
+data_root: data
+staging_root: integration-data
+chips:
+  - name: example_chip
+    config: example_chip.yaml
+    projects: [A01, A02]
+commands:
+  download:
+    - [chipathon-download-data, repo.list, --data-root, '{data_root}', --incremental]
+  audit:
+    - [python3, padring/chipathon2026-system/scripts/gds_project_audit.py,
+       '{data_root}/download.report', --tech-pdk, /path/to/pdks/gf180mcuD,
+       -o, '{run_root}/audit.csv']
+  integrate:
+    - [make, -f, padring/chipathon2026-system/Makefile.fullchip,
+       'CHIP_CONFIG={chip_config}', 'DATA_ROOT={staging_root}',
+       'PROJECT_ROOT={run_root}/padframes', 'OUTPUT_ROOT={run_root}/integrated',
+       'LVS_OUTPUT_ROOT={run_root}/integrated/lvs']
+  project_drc:
+    - [chipathon-workflow-check, drc, --manifest, '{run_root}/integrated/lvs/{chip}_lvs_manifest.json',
+       --team, '{team}', --output, '{run_root}/checks/{chip}/{team}/drc']
+  project_lvs:
+    - [chipathon-workflow-check, lvs, --manifest, '{run_root}/integrated/lvs/{chip}_lvs_manifest.json',
+       --team, '{team}', --output, '{run_root}/checks/{chip}/{team}/lvs']
+  top_drc:
+    - [chipathon-workflow-check, drc, --manifest, '{run_root}/integrated/lvs/{chip}_lvs_manifest.json',
+       --output, '{run_root}/checks/{chip}/top/drc']
+  top_lvs:
+    - [chipathon-workflow-check, lvs, --manifest, '{run_root}/integrated/lvs/{chip}_lvs_manifest.json',
+       --output, '{run_root}/checks/{chip}/top/lvs']

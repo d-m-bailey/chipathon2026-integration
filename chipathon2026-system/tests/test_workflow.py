@@ -1,0 +1,169 @@
+import json
+import sys
+from pathlib import Path
+
+import yaml
+
+from chipathon2026_integration.workflow import main
+
+
+def setup(tmp_path):
+    (tmp_path / 'data/A01').mkdir(parents=True)
+    (tmp_path / 'data/A01/info.yaml').write_text('new')
+    script = tmp_path / 'record.py'
+    script.write_text('import sys\nfrom pathlib import Path\np=Path("order")\np.open("a").write(sys.argv[1]+"\\n")\n')
+    phases = ['download', 'audit', 'integrate', 'project_drc', 'project_lvs', 'top_drc', 'top_lvs']
+    config = tmp_path / 'workflow.yaml'
+    config.write_text(yaml.safe_dump(dict(chips=[dict(name='chip', config='chip.yaml', projects=['A01'])],
+                                        commands={p: [[sys.executable, str(script), p]] for p in phases})))
+    run = tmp_path / 'run'
+    def invoke(action):
+        return main([action, '--config', str(config), '--run', str(run)])
+    return run, invoke
+
+
+def test_order_and_resume(tmp_path):
+    run, invoke = setup(tmp_path)
+    assert invoke('prepare') == 0
+    (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml']}))
+    assert invoke('stage') == 0
+    assert (tmp_path / 'integration-data/A01/info.yaml').read_text() == 'new'
+    assert invoke('build') == 0
+    assert invoke('build') == 0
+    assert (tmp_path / 'order').read_text().splitlines() == [
+        'download', 'audit', 'integrate', 'project_drc', 'project_lvs', 'top_drc', 'top_lvs']
+
+
+def test_review_hash_guard(tmp_path):
+    run, invoke = setup(tmp_path)
+    assert invoke('prepare') == 0
+    (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml']}))
+    (tmp_path / 'data/A01/info.yaml').write_text('changed after review')
+    assert invoke('stage') == 1
+    assert not (tmp_path / 'integration-data').exists()
+
+
+def test_staged_hash_guard(tmp_path):
+    run, invoke = setup(tmp_path)
+    assert invoke('prepare') == 0
+    (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml']}))
+    assert invoke('stage') == 0
+    (tmp_path / 'integration-data/A01/info.yaml').write_text('modified')
+    assert invoke('build') == 1
+    assert (tmp_path / 'order').read_text().splitlines() == ['download', 'audit']
+
+
+def test_failure_stops_top_checks(tmp_path):
+    run, invoke = setup(tmp_path)
+    config = tmp_path / 'workflow.yaml'
+    value = yaml.safe_load(config.read_text())
+    value['commands']['project_lvs'] = [[sys.executable, '-c', 'raise SystemExit(7)']]
+    config.write_text(yaml.safe_dump(value))
+    assert invoke('prepare') == 0
+    (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml']}))
+    assert invoke('stage') == 0
+    assert invoke('build') == 1
+    assert 'top_drc' not in (tmp_path / 'order').read_text()
+    state = json.loads((run / 'state.json').read_text())
+    assert state['steps']['project_lvs-chip-A01-0']['returncode'] == 7
+
+
+def test_incremental_reuses_only_intact_files(tmp_path, monkeypatch):
+    import hashlib
+    from chipathon2026_integration import fullchip_lvs as module
+    repo_list = tmp_path / 'repo.list'
+    repo_list.write_text('A01 owner/repo\n')
+    data = tmp_path / 'data'
+    (data / 'A01').mkdir(parents=True)
+    info = data / 'A01/info.yaml'
+    info.write_text('original')
+    cached = {'team': 'A01', 'repository': 'owner/repo', 'revision': 'abc',
+              'info': {'local_path': str(info), 'sha256': hashlib.sha256(info.read_bytes()).hexdigest()}}
+    (data / 'download_manifest.json').write_text(json.dumps({'projects': [cached]}))
+    monkeypatch.setattr(module, 'resolve_default_branch', lambda repo: 'main')
+    monkeypatch.setattr(module, 'resolve_repo_revision', lambda repo, branch: 'abc')
+    calls = []
+    def download(*args, **kwargs):
+        calls.append(kwargs)
+        return cached
+    monkeypatch.setattr(module, '_download_project', download)
+    assert module.download_projects(repo_list, data, incremental=True)['projects'] == [cached]
+    assert not calls
+    info.write_text('modified')
+    module.download_projects(repo_list, data, incremental=True)
+    assert len(calls) == 1
+    assert calls[0]['resolved_revision'] == 'abc'
+    assert list((data / '.history').rglob('info.yaml'))
+
+
+def test_drc_report_violations_fail_and_public_top(tmp_path, monkeypatch):
+    from chipathon2026_integration import workflow_check
+    layout = tmp_path / 'chip.gds'
+    layout.write_bytes(b'layout')
+    config = tmp_path / 'lvs.json'
+    config.write_text(json.dumps({'LAYOUT_FILE': str(layout), 'TOP_LAYOUT': 'chip_lvs'}))
+    manifest = tmp_path / 'manifest.json'
+    manifest.write_text(json.dumps({'hashes': {}, 'top_config': str(config), 'chip_name': 'chip',
+        'environment': {'PDK_ROOT': str(tmp_path), 'PDK': 'gf180mcuD'}}))
+    def run(argv, **kwargs):
+        assert 'topcell=chip' in argv
+        report = Path(next(a.removeprefix('report=') for a in argv if a.startswith('report=')))
+        report.write_text('<report-database><items><item/></items></report-database>')
+        from types import SimpleNamespace
+        return SimpleNamespace(returncode=0)
+    monkeypatch.setattr(workflow_check.subprocess, 'run', run)
+    assert workflow_check.main(['drc', '--manifest', str(manifest), '--output', str(tmp_path / 'checks')]) == 1
+
+
+def test_incremental_cli_rewrites_complete_report_in_repo_order(tmp_path, monkeypatch):
+    import hashlib
+    from chipathon2026_integration import fullchip_lvs as downloader
+    from chipathon2026_integration.fullchip_lvs_cli import download_main, write_download_report
+
+    data = tmp_path / 'data'
+    def project(team):
+        root = data / team
+        root.mkdir(parents=True)
+        entry = {'team': team, 'repository': f'owner/{team}', 'ref': 'main',
+                 'revision': 'unchanged', 'commit_date': '2026-12-05',
+                 'top_layout': f'{team}_core', 'export_control': None,
+                 'source_warnings': [{'repository_path': 'core.v', 'message': 'retained warning'}]}
+        for key, filename in [('info', 'info.yaml'), ('lvs_config', 'lvs_config.json'), ('layout_file', 'core.gds')]:
+            path = root / filename
+            path.write_text(team + filename)
+            entry[key] = {'local_path': str(path), 'sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
+        return entry
+
+    first, second, changed = [project(team) for team in ['A01', 'B02', 'C03']]
+    (data / 'download_manifest.json').write_text(json.dumps({'projects': [first, second]}))
+    repo_list = tmp_path / 'repo.list'
+    repo_list.write_text('B02 owner/B02\nC03 owner/C03\nA01 owner/A01\nD04 owner/D04\n')
+    monkeypatch.setattr(downloader, 'resolve_default_branch', lambda repo: 'main')
+    monkeypatch.setattr(downloader, 'resolve_repo_revision', lambda repo, branch: 'unchanged')
+    calls = []
+    def download(session, repo, root, fields, **kwargs):
+        calls.append(repo.team)
+        if repo.team == 'D04':
+            raise downloader.ConfigError('missing info.yaml')
+        return project('C03')
+    monkeypatch.setattr(downloader, '_download_project', download)
+    report = data / 'download.report'
+    report.write_text('stale report')
+    assert download_main([str(repo_list), '--data-root', str(data), '--incremental']) == 1
+    assert calls == ['C03', 'D04']
+    text = report.read_text()
+    assert text.index('B02:') < text.index('C03:') < text.index('A01:') < text.index('D04:')
+    for team in ['B02', 'C03', 'A01']:
+        block = text.split(f'{team}: owner/')[1].split('\n\n')[0]
+        fields = ['  info.yaml:', '  lvs_config:', '  export_control:', '  TOP_LAYOUT:', '  GDS saved:', '  WARNING:']
+        positions = [block.index(field) for field in fields]
+        assert positions == sorted(positions)
+    assert 'Successful: 3\nFailed: 1\n' in text
+    # Both the default report and an explicit owner-facing report are refreshed.
+    explicit = tmp_path / 'owners.report'
+    explicit.write_text('stale')
+    assert download_main([str(repo_list), '--data-root', str(data), '--incremental', '--report', str(explicit)]) == 1
+    manifest = json.loads((data / 'download_manifest.json').read_text())
+    expected = tmp_path / 'expected.report'
+    write_download_report(expected, manifest)
+    assert explicit.read_text() == expected.read_text()

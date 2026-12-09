@@ -205,6 +205,7 @@ def download_main(argv: list[str] | None = None) -> int:
     p.add_argument("--data-root", type=Path, default=Path("data"))
     p.add_argument("--report", type=Path, help="legacy GDS report path (default: DATA_ROOT/download.report)")
     p.add_argument("--yes", action="store_true")
+    p.add_argument("--incremental", action="store_true", help="reuse hash-verified files at unchanged repository commits")
     args = p.parse_args(sys.argv[1:] if argv is None else argv)
     started = None
 
@@ -215,7 +216,7 @@ def download_main(argv: list[str] | None = None) -> int:
     try:
         manifest = download_projects(
             args.repo_list, args.data_root, assume_yes=args.yes,
-            start_callback=mark_download_started,
+            start_callback=mark_download_started, incremental=args.incremental,
         )
         json_dump(args.data_root / "download_manifest.json", manifest)
         write_download_report(args.report or args.data_root / "download.report", manifest)

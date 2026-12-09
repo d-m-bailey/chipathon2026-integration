@@ -2751,3 +2751,49 @@ inputs, malformed or duplicate pins, unknown types, invalid grouping, missing
 top cell or PR boundary, interface mismatches, and computed-size failures.
 `--strict` returns nonzero if any successfully downloaded project has an audit
 error.
+
+## Part III — Reviewed update workflow
+
+`chipathon-workflow` orchestrates explicit `prepare`, `stage`, and `build`
+operations. Configuration paths resolve relative to the workflow YAML; run
+records reside outside the separate download and staging trees. Their roots
+are independently overridable workflow YAML variables: `data_root` defaults
+to `data`, and `staging_root` defaults to `integration-data`. These directory
+names are defaults, not required names. Relative roots resolve against the
+workflow YAML directory; absolute roots are accepted. Download and audit
+commands receive the resolved `{data_root}`; integration and validation use
+the resolved `{staging_root}` and the configurations generated from it.
+Neither root may be equal to or nested inside the other. No separate verified
+tree is required.
+
+Preparation downloads candidates and audits them, then records SHA-256 file
+changes against staging. The user selects changed relative paths in the run's
+`selection.json`; deletions require explicit selection too. Staging rejects
+changed candidate or baseline hashes, preserves the previous staging tree,
+and applies only selected files. The run records accepted input hashes.
+
+Build uses staged inputs and explicit chip-to-project mappings to run affected
+integrations first, then updated individual project DRC and LVS, then affected
+top-level DRC and LVS. Integrations generate the project LVS configurations
+consumed by validation. Commands are configured as argument arrays, without
+implicit shell evaluation. Checks must return nonzero for validation failure
+(including DRC violations). Failure stops dependent stages. Successful commands
+may be resumed with unchanged configuration and staging hashes. Every command
+has a retained log, arguments, and exit status. Project and top-level checks
+are distinct required stages; stale extraction must not be explicitly reused.
+
+The downloader additionally supports opt-in `--incremental`, an exception to
+the default complete-directory recreation behavior. It resolves each repository's
+current default-branch commit and reuses previously downloaded files only when
+repository identity, commit ID, and recorded file hashes agree. A changed or
+locally modified project is downloaded again, retaining prior project data under
+`<data_root>/.history`. Repository dates remain diagnostic; commit IDs determine reuse.
+Default download behavior remains unchanged.
+
+Every incremental download invocation rewrites the complete `download.report`
+(or the explicitly selected `--report` path), including reused projects,
+refreshed projects, and current failures. Project records follow the current
+repository-list order, not cache order or changed-project order. Within each
+record the existing report field order, file hashes, and source warnings are
+preserved. Successful and failed totals cover the complete current repository
+list, including reused projects.

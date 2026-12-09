@@ -8,6 +8,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import time
 import sys
 import tempfile
 import uuid
@@ -402,19 +403,20 @@ def _recreate_data_root(data_root: Path) -> None:
 def _download_project(
     session: requests.Session, repo: Repository, data_root: Path,
     report_fields: dict[str, Any] | None = None,
+    *, resolved_revision: str | None = None, branch: str = "main",
 ) -> dict[str, Any]:
     report_fields = report_fields if report_fields is not None else {}
     team_root = data_root / repo.team
     print(f"[{repo.team}] locating {repo.name}:info.yaml", flush=True)
-    branch = "main"
-    try:
-        get_repo_file(session, repo.name, branch, "info.yaml")
-    except ConfigError:
-        branch = resolve_default_branch(repo.name)
-        if branch == "main":
-            raise
-        get_repo_file(session, repo.name, branch, "info.yaml")
-    resolved_revision = resolve_repo_revision(repo.name, branch)
+    if resolved_revision is None:
+        try:
+            get_repo_file(session, repo.name, branch, "info.yaml")
+        except ConfigError:
+            branch = resolve_default_branch(repo.name)
+            if branch == "main":
+                raise
+            get_repo_file(session, repo.name, branch, "info.yaml")
+        resolved_revision = resolve_repo_revision(repo.name, branch)
     revision = str(resolved_revision)
     commit_date = getattr(resolved_revision, "commit_date", "unknown")
     report_fields["ref"] = branch
@@ -613,17 +615,29 @@ def download_projects(
     repo_list: Path, data_root: Path, *, assume_yes: bool = False,
     input_fn=input, session: requests.Session | None = None,
     start_callback: Callable[[], None] | None = None,
+    incremental: bool = False,
 ) -> dict[str, Any]:
     repositories = tuple(load_repo_list(repo_list).values())
     if not repositories:
         raise ConfigError(f"{repo_list}: no project repositories")
-    if data_root.exists() and not assume_yes:
+    if incremental:
+        resolved = data_root.resolve()
+        if data_root.is_symlink() or resolved == Path(resolved.anchor) or resolved == Path.cwd().resolve() or (data_root.exists() and not data_root.is_dir()):
+            raise ConfigError(f"unsafe incremental data root: {data_root}")
+    previous = {}
+    if incremental and (data_root / "download_manifest.json").exists():
+        previous = {p["team"]: p for p in json.loads(
+            (data_root / "download_manifest.json").read_text()
+        )["projects"]}
+    if data_root.exists() and not assume_yes and not incremental:
         prompt = f"Remove and recreate the complete data directory?\n  {data_root}\nType 'yes' to continue: "
         if input_fn(prompt).strip().casefold() != "yes":
             raise ConfigError("data-directory removal declined; download aborted")
     if start_callback is not None:
         start_callback()
-    _recreate_data_root(data_root)
+    if not incremental:
+        _recreate_data_root(data_root)
+    data_root.mkdir(parents=True, exist_ok=True)
     session = session or requests.Session()
     session.headers.update({"User-Agent": "chipathon-2026-fullchip-lvs"})
     token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
@@ -636,7 +650,34 @@ def download_projects(
         failed_root = data_root / f"{repo.team}_failed"
         report_fields = {"export_control": "unknown", "lvs_config": "unknown"}
         try:
-            projects.append(_download_project(session, repo, data_root, report_fields))
+            if incremental:
+                cached = previous.get(repo.team)
+                branch = resolve_default_branch(repo.name)
+                resolved_revision = resolve_repo_revision(repo.name, branch)
+                revision = str(resolved_revision)
+                def intact(value):
+                    if isinstance(value, dict):
+                        if "local_path" in value and "sha256" in value:
+                            path = Path(value["local_path"])
+                            return path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == value["sha256"]
+                        return all(intact(v) for v in value.values())
+                    if isinstance(value, list):
+                        return all(intact(v) for v in value)
+                    return True
+                if (cached and cached["repository"] == repo.name
+                        and cached["revision"] == revision and intact(cached)):
+                    projects.append(cached)
+                    continue
+                # Retain prior candidates rather than deleting them during refresh.
+                for old in (team_root, failed_root):
+                    if old.exists():
+                        archive = data_root / ".history" / str(time.time_ns()) / old.name
+                        archive.parent.mkdir(parents=True, exist_ok=True)
+                        os.replace(old, archive)
+            projects.append(_download_project(
+                session, repo, data_root, report_fields,
+                **({"resolved_revision": resolved_revision, "branch": branch} if incremental else {}),
+            ))
         except (ConfigError, OSError, requests.RequestException,
                 subprocess.CalledProcessError, ValueError) as exc:
             message = str(exc)

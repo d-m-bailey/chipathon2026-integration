@@ -1,0 +1,181 @@
+"""Reviewable staging and ordered integration/check orchestration."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+import yaml
+
+
+def snapshot(root: Path) -> dict[str, str]:
+    result = {}
+    if root.exists():
+        for path in sorted(root.rglob('*')):
+            if path.is_symlink():
+                raise ValueError(f'Symlinks are not accepted: {path}')
+            if path.is_file() and path.name != '.DS_Store':
+                result[path.relative_to(root).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return result
+
+
+def save(path: Path, value: dict) -> None:
+    temporary = path.with_suffix('.tmp')
+    temporary.write_text(json.dumps(value, indent=2) + '\n')
+    temporary.replace(path)
+
+
+def commands(config: dict, phase: str, values: dict, run: Path, state: dict) -> None:
+    templates = config['commands'].get(phase)
+    if not templates or not isinstance(templates, list):
+        raise ValueError(f'commands.{phase} must be a nonempty list of argv lists')
+    for index, template in enumerate(templates):
+        if not isinstance(template, list) or not template or not all(isinstance(a, str) for a in template):
+            raise ValueError(f'commands.{phase}: expected argv lists, without shell syntax')
+        argv = [arg.format_map(values) for arg in template]
+        key = f'{phase}-{values.get("chip", "")}-{values.get("team", "")}-{index}'
+        if state['steps'].get(key, {}).get('returncode') == 0:
+            continue
+        log = run / f'{key}.log'
+        state['steps'][key] = {'argv': argv, 'status': 'running', 'log': str(log)}
+        save(run / 'state.json', state)
+        with log.open('w') as output:
+            result = subprocess.run(argv, cwd=config['_cwd'], stdout=output, stderr=subprocess.STDOUT)
+        state['steps'][key].update(returncode=result.returncode, status='pass' if result.returncode == 0 else 'fail')
+        save(run / 'state.json', state)
+        if result.returncode:
+            raise ValueError(f'{key} failed ({result.returncode}); see {log}')
+
+
+def execute(args) -> None:
+    config_path = args.config.resolve()
+    config = yaml.safe_load(config_path.read_text())
+    config['_cwd'] = str(config_path.parent)
+    data = (config_path.parent / config.get('data_root', 'data')).resolve()
+    staging = (config_path.parent / config.get('staging_root', 'integration-data')).resolve()
+    run = args.run.resolve()
+    if data == staging or data in staging.parents or staging in data.parents:
+        raise ValueError('Download and staging roots must be separate, non-nested directories')
+    if any(root == run or root in run.parents for root in (data, staging)):
+        raise ValueError("Run records must be outside download and staging roots")
+    run.mkdir(parents=True, exist_ok=True)
+    lock = run / '.lock'
+    # Exclusive creation also protects against overlapping prepare/stage/build commands.
+    fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    os.close(fd)
+    try:
+        state_path = run / 'state.json'
+        state = json.loads(state_path.read_text()) if state_path.exists() else {'steps': {}}
+        identity = hashlib.sha256(config_path.read_bytes()).hexdigest()
+        if state.get('config_hash', identity) != identity:
+            raise ValueError('Workflow configuration changed; start a new run')
+        state['config_hash'] = identity
+        values = dict(data_root=str(data), staging_root=str(staging), run_root=str(run))
+        if args.action == 'prepare':
+            if 'candidates' in state:
+                raise ValueError('This run is already prepared; use a new run directory')
+            commands(config, 'download', values, run, state)
+            commands(config, 'audit', values, run, state)
+            candidates, baseline = snapshot(data), snapshot(staging)
+            # Operational metadata/history are not participant staging inputs.
+            candidates = {k: v for k, v in candidates.items()
+                          if not k.startswith('.history/') and k not in ('download_manifest.json', 'download.report')}
+            changes = {k: {'candidate': candidates.get(k), 'staged': baseline.get(k)}
+                       for k in sorted(candidates.keys() | baseline.keys())
+                       if candidates.get(k) != baseline.get(k)}
+            state.update(candidates=candidates, baseline=baseline, changes=changes)
+            save(run / 'state.json', state)
+            save(run / 'selection.json', {'files': []})
+            print(f'Review {run / "state.json"}; list approved paths in {run / "selection.json"}')
+        elif args.action == 'stage':
+            if state.get('staged_hashes') is not None:
+                raise ValueError('Run already staged')
+            selection = json.loads((run / 'selection.json').read_text())['files']
+            if not selection or len(selection) != len(set(selection)):
+                raise ValueError('Select a nonempty list of unique changed relative paths')
+            if snapshot(staging) != state['baseline']:
+                raise ValueError('Staging changed since review; prepare a new run')
+            for name in selection:
+                if name not in state['changes']:
+                    raise ValueError(f'Not a reviewed changed path: {name}')
+                expected = state['changes'][name]['candidate']
+                source = data / name
+                if source.is_symlink() or (hashlib.sha256(source.read_bytes()).hexdigest() if source.exists() else None) != expected:
+                    raise ValueError(f'Candidate changed since review: {name}')
+            shutil.copytree(staging, run / 'staging-before', dirs_exist_ok=False) if staging.exists() else (run / 'staging-before').mkdir()
+            try:
+                for name in selection:
+                    target = staging / name
+                    if state['changes'][name]['candidate'] is None:
+                        target.unlink()
+                    else:
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(data / name, target)
+            except BaseException:
+                if staging.exists():
+                    shutil.rmtree(staging)
+                shutil.copytree(run / 'staging-before', staging)
+                raise
+            state.update(selected=selection, staged_hashes=snapshot(staging))
+            save(state_path, state)
+        else:
+            if 'staged_hashes' not in state or snapshot(staging) != state['staged_hashes']:
+                raise ValueError('Stage reviewed changes first; staged files must remain unchanged')
+            known_teams = {team for chip in config['chips'] for team in chip['projects']}
+            teams = set()
+            for name in state['selected']:
+                owner = name.split('/')[0]
+                if owner == 'export_control':
+                    matches = [team for team in known_teams if Path(name).name.startswith(team + '_')]
+                    if len(matches) != 1:
+                        raise ValueError(f'Cannot determine export document owner: {name}')
+                    owner = matches[0]
+                teams.add(owner)
+            affected = [chip for chip in config['chips'] if teams.intersection(chip['projects'])]
+            covered = {team for chip in affected for team in chip['projects']}
+            if teams - covered:
+                raise ValueError(f'Selected paths have no chip mapping: {sorted(teams - covered)}')
+            for chip in affected:
+                values.update(chip=chip['name'], chip_config=str((config_path.parent / chip['config']).resolve()))
+                commands(config, 'integrate', values, run, state)
+            # Complete individual validation before any top-level checks.
+            for chip in affected:
+                values.update(chip=chip['name'], chip_config=str((config_path.parent / chip['config']).resolve()))
+                for team in sorted(teams.intersection(chip['projects'])):
+                    values['team'] = team
+                    commands(config, 'project_drc', values, run, state)
+                    commands(config, 'project_lvs', values, run, state)
+                values.pop('team', None)
+            for chip in affected:
+                values.update(chip=chip['name'], chip_config=str((config_path.parent / chip['config']).resolve()))
+                commands(config, 'top_drc', values, run, state)
+                commands(config, 'top_lvs', values, run, state)
+            if snapshot(staging) != state['staged_hashes']:
+                raise ValueError('A command modified staged inputs; results cannot be accepted')
+            state['status'] = 'pass'
+            save(state_path, state)
+    finally:
+        lock.unlink()
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('action', choices=['prepare', 'stage', 'build'])
+    parser.add_argument('--config', required=True, type=Path)
+    parser.add_argument('--run', required=True, type=Path)
+    args = parser.parse_args(argv)
+    try:
+        execute(args)
+        return 0
+    except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as exc:
+        print(f'ERROR: {exc}', file=sys.stderr)
+        return 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
