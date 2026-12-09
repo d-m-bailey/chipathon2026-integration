@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import os
 import subprocess
 import sys
@@ -8,6 +10,8 @@ from pathlib import Path
 
 from .errors import IntegrationError
 from .fullchip import load_chip_request
+from .lvs import resolve_project_data
+from .block_data import BLOCK_DATA_PATH
 
 
 SYSTEM_ROOT = Path(__file__).resolve().parents[2]
@@ -57,16 +61,60 @@ def build_command(args: argparse.Namespace, teams: list[str]) -> list[str]:
     ]
 
 
+def input_fingerprint(args, chip, project) -> dict:
+    info, lvs, gds = resolve_project_data(args.data_root, project.team)
+    tech = args.tech_pdk or args.pdk_root / args.pdk
+    paths = [info, lvs, gds, args.template, chip.base_chip.path,
+             Path(os.environ.get('CHIPATHON_BLOCK_DATA', str(BLOCK_DATA_PATH))),
+             SYSTEM_ROOT / 'Makefile.padframe', args.padring]
+    paths.extend(sorted(tech.rglob('*.lef')))
+    paths.extend(sorted(tech.rglob('*.lyp')))
+    paths.extend(sorted((SYSTEM_ROOT / 'src/chipathon2026_integration').glob('*.py')))
+    paths.append(SYSTEM_ROOT / 'scripts/measure_project_gds.py')
+    return {'files': {str(path.resolve()): hashlib.sha256(path.read_bytes()).hexdigest()
+                      for path in paths if path.is_file()},
+            'variant': project.variant, 'geometry': repr(chip.base_chip.variant(project.variant)),
+            'options': {key: str(getattr(args, key)) for key in
+                        ('def_dbu', 'outline_layer', 'outline_datatype', 'klayout', 'pdk', 'pdk_root', 'tech_pdk')}}
+
+
+def output_hashes(paths):
+    return {str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in paths}
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     try:
         chip = load_chip_request(args.integration_yaml, base_chip_override=args.base_chip)
-        teams = list(dict.fromkeys(f"{project.team}/{project.variant}" for project in chip.projects))
-        if not teams:
-            raise IntegrationError("integration YAML contains no projects")
-        print(f"Generating project DEFs for {len(teams)} project(s): {', '.join(teams)}")
-        subprocess.run(build_command(args, teams), text=True, check=True)
-        print(f"Generated project DEFs under {args.output_dir}")
+        for project in chip.projects:
+            pair = f'{project.team}/{project.variant}'
+            root = args.output_dir / project.team / 'project_defs' / project.variant
+            outputs = [root / f'{project.team}_{project.variant}.def',
+                       root / f'{project.team}_{project.variant}_interface.yaml']
+            stamp = root / '.def_build.json'
+            fingerprint = input_fingerprint(args, chip, project)
+            previous = None
+            if stamp.is_file():
+                try:
+                    previous = json.loads(stamp.read_text())
+                except ValueError:
+                    pass
+            if (previous and all(path.is_file() for path in outputs)
+                    and previous.get('inputs') == fingerprint
+                    and previous.get('outputs') == output_hashes(outputs)):
+                print(f'Project DEF up to date: {pair}')
+                continue
+            print(f'Generating project DEF: {pair}', flush=True)
+            stamp.unlink(missing_ok=True)
+            subprocess.run(build_command(args, [pair]), text=True, check=True)
+            if not all(path.is_file() for path in outputs):
+                raise IntegrationError(f'Project DEF generation did not produce the DEF/interface pair: {pair}')
+            # A newly built padring executable can change the input fingerprint.
+            fingerprint = input_fingerprint(args, chip, project)
+            temporary = stamp.with_suffix('.tmp')
+            temporary.write_text(json.dumps({'inputs': fingerprint, 'outputs': output_hashes(outputs)}, indent=2) + '\n')
+            temporary.replace(stamp)
+        print(f'Project DEFs ready under {args.output_dir}')
         return 0
     except (IntegrationError, OSError, subprocess.CalledProcessError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)

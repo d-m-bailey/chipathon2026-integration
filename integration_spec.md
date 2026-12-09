@@ -2933,3 +2933,12 @@ project/block-variant pairs listed in the integration YAML, such as
 targets that generate all fitting variants. Forward `CHIPATHON_BLOCK_DATA`
 to Make's `BLOCK_DATA` setting so generation uses the same selected table.
 Standalone unqualified project DEF targets retain their existing behavior.
+
+Integration-driven project DEF builds are conditional per team/variant. Reuse
+requires a matching input fingerprint and an existing, unchanged DEF/interface
+pair. Fingerprint the project GDS contents, selected block geometry/table,
+staged info/LVS configuration, base-chip definition, template, generator code,
+PDK LEF/layer-property inputs, tool identity and generation options. Missing,
+changed or untracked outputs rebuild. Record input and output SHA-256 hashes
+in the variant directory only after successful generation. Workflow invokes
+this freshness check before auditing even when its earlier DEF command passed.

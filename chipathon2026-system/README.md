@@ -703,3 +703,9 @@ for pre-audit generation.
 Integration-driven `chipathon-build-project-defs` generates only the exact
 team/variant pairs in the chip YAML (for example `A43/ACV`), using qualified
 Make targets. It does not generate every fitting variant for each team.
+
+Project DEF generation now checks freshness per team/variant. Unchanged GDS,
+block geometry and other generation inputs reuse the existing DEF/interface
+pair; changed inputs or missing/modified outputs rebuild it. Build fingerprints
+are saved in each variant's `.def_build.json`. Existing artifacts without a
+fingerprint rebuild once. Workflow reruns this lightweight check before audits.

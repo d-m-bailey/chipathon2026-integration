@@ -548,9 +548,57 @@ def test_project_def_cli_requests_only_integration_variants(tmp_path, monkeypatc
     monkeypatch.setattr(cli, 'load_chip_request', lambda *args, **kwargs: SimpleNamespace(
         projects=[SimpleNamespace(team='A43', variant='ACV'), SimpleNamespace(team='A20', variant='BH')]))
     called = []
-    monkeypatch.setattr(cli.subprocess, 'run', lambda argv, **kwargs: called.append(argv))
+    monkeypatch.setattr(cli, 'input_fingerprint', lambda *args: {'test': 'inputs'})
+    def build(argv, **kwargs):
+        called.append(argv)
+        for target in argv:
+            if target.startswith('project-def-'):
+                team, variant = target.removeprefix('project-def-').split('/')
+                root = tmp_path / team / 'project_defs' / variant
+                root.mkdir(parents=True, exist_ok=True)
+                (root / f'{team}_{variant}.def').write_text('DEF')
+                (root / f'{team}_{variant}_interface.yaml').write_text('interface')
+    monkeypatch.setattr(cli.subprocess, 'run', build)
     monkeypatch.setenv('CHIPATHON_BLOCK_DATA', str(tmp_path / 'custom.blocks'))
-    assert cli.main(['chip.yaml']) == 0
-    targets = [value for value in called[0] if value.startswith('project-def-')]
+    assert cli.main(['chip.yaml', '--output-dir', str(tmp_path)]) == 0
+    targets = [value for command in called for value in command if value.startswith('project-def-')]
     assert targets == ['project-def-A43/ACV', 'project-def-A20/BH']
     assert f'BLOCK_DATA={tmp_path / "custom.blocks"}' in called[0]
+    assert cli.main(['chip.yaml', '--output-dir', str(tmp_path)]) == 0
+    assert len(called) == 2
+
+
+def test_def_freshness_tracks_gds_geometry_and_missing_outputs(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from chipathon2026_integration import project_defs_cli as cli
+    inputs = [tmp_path / name for name in ('info.yaml', 'lvs.json', 'project.gds')]
+    for path in inputs:
+        path.write_text('original')
+    base = tmp_path / 'base.yaml'
+    base.write_text('base')
+    geometry = ['small']
+    chip = SimpleNamespace(projects=[SimpleNamespace(team='A43', variant='ACV')],
+                           base_chip=SimpleNamespace(path=base, variant=lambda code: geometry[0]))
+    monkeypatch.setattr(cli, 'load_chip_request', lambda *args, **kwargs: chip)
+    monkeypatch.setattr(cli, 'resolve_project_data', lambda *args: inputs)
+    builds = []
+    root = tmp_path / 'out/A43/project_defs/ACV'
+    def build(argv, **kwargs):
+        builds.append(argv)
+        root.mkdir(parents=True, exist_ok=True)
+        (root / 'A43_ACV.def').write_text('DEF')
+        (root / 'A43_ACV_interface.yaml').write_text('interface')
+    monkeypatch.setattr(cli.subprocess, 'run', build)
+    arguments = ['chip.yaml', '--output-dir', str(tmp_path / 'out'), '--tech-pdk', str(tmp_path / 'pdk')]
+    assert cli.main(arguments) == 0
+    assert cli.main(arguments) == 0
+    assert len(builds) == 1
+    inputs[2].write_text('changed GDS')
+    assert cli.main(arguments) == 0
+    assert len(builds) == 2
+    geometry[0] = 'larger'
+    assert cli.main(arguments) == 0
+    assert len(builds) == 3
+    (root / 'A43_ACV.def').unlink()
+    assert cli.main(arguments) == 0
+    assert len(builds) == 4

@@ -64,7 +64,7 @@ def commands(config: dict, phase: str, values: dict, run: Path, state: dict) -> 
             raise ValueError(f'commands.{phase}: expected argv lists, without shell syntax')
         argv = [arg.format_map(values) for arg in template]
         key = f'{phase}-{values.get("chip", "")}-{values.get("team", "")}-{index}'
-        if state['steps'].get(key, {}).get('returncode') == 0:
+        if phase != 'project_defs' and state['steps'].get(key, {}).get('returncode') == 0:
             continue
         log = run / f'{key}.log'
         state['steps'][key] = {'argv': argv, 'status': 'running', 'log': str(log)}
