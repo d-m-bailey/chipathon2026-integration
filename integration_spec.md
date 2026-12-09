@@ -2960,3 +2960,9 @@ results when its integration command uses `chipathon-fullchip`. Honor its
 `--lvs-root` override or the repository-derived default. Record tool revisions
 and invalidate cached integration/check results when those revisions change.
 Thus a resumed build still pulls without rerunning unchanged completed work.
+
+Workflow DRC layout paths use the same runtime variable resolution as LVS:
+resolve generated configuration references, then environment references such
+as `$HOME` and `${HOME}` using the invoking environment plus generated LVS
+environment overrides. Reject unresolved variables and missing layout files;
+pass the resulting absolute path to KLayout without shell evaluation.

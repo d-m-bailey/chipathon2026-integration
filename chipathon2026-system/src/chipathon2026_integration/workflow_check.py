@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 
 from .errors import IntegrationError
 from .fullchip import file_sha256
-from .fullchip_lvs import run_lvs, ensure_lvs_root
+from .fullchip_lvs import run_lvs, ensure_lvs_root, _runtime_layout_path
 from .lvs import load_lvs_config, resolve_json_variables
 
 
@@ -49,7 +49,7 @@ def main(argv=None):
                            Path(env['PDK_ROOT']), env['PDK'], environment=env,
                            force_extraction=True)
         resolved = resolve_json_variables({**env, **load_lvs_config(config)})
-        layout = Path(resolved['LAYOUT_FILE'])
+        layout = _runtime_layout_path(resolved, {**os.environ, **env})
         top = resolved['TOP_LAYOUT'] if args.team else manifest['chip_name']
         if '$' in str(layout) or '$' in top or not layout.is_file():
             raise ValueError(f'Unresolved or missing DRC layout: {layout}, {top}')

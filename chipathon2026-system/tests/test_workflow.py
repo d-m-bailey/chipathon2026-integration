@@ -623,3 +623,27 @@ def test_resumed_build_pulls_tools_and_invalidates_on_revision_change(tmp_path, 
     update_workflow_lvs(config, tmp_path, state, {})
     assert 'integrate-chip--0' not in state['steps']
     assert calls == [tmp_path / 'tools'] * 3
+
+
+def test_project_drc_resolves_home_in_generated_layout_path(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from chipathon2026_integration import workflow_check
+    monkeypatch.setenv('HOME', str(tmp_path))
+    layout = tmp_path / 'integration-data/A23/design.gds'
+    layout.parent.mkdir(parents=True)
+    layout.write_bytes(b'GDS')
+    config = tmp_path / 'A23_lvs_config.json'
+    config.write_text(json.dumps({'A23_ROOT': '$HOME/integration-data/A23',
+                                 'LAYOUT_FILE': '$A23_ROOT/design.gds', 'TOP_LAYOUT': 'sar_adc'}))
+    manifest = tmp_path / 'manifest.json'
+    manifest.write_text(json.dumps({'hashes': {}, 'project_configs': [str(config)],
+        'environment': {'PDK_ROOT': str(tmp_path / 'pdks'), 'PDK': 'gf180mcuD'}}))
+    def run(argv, **kwargs):
+        assert f'input={layout}' in argv
+        assert 'topcell=sar_adc' in argv
+        report = Path(next(arg.removeprefix('report=') for arg in argv if arg.startswith('report=')))
+        report.write_text('<report-database><items/></report-database>')
+        return SimpleNamespace(returncode=0)
+    monkeypatch.setattr(workflow_check.subprocess, 'run', run)
+    assert workflow_check.main(['drc', '--team', 'A23', '--manifest', str(manifest),
+                                '--output', str(tmp_path / 'checks')]) == 0
