@@ -5,8 +5,8 @@ import csv
 import hashlib
 import json
 import os
+import re
 import shutil
-import subprocess
 from pathlib import Path
 import sys
 import threading
@@ -40,6 +40,66 @@ def reconcile_drc(record, expected_reports=()):
         record['result'] = 'fail' if violations else 'error'
         record['outcome'] = 'violations' if violations else 'execution_error'
     return record
+
+
+def lvs_input_fingerprint(staging, team, modified, generated, project_files, run, gds_sha256):
+    root = staging / team
+    paths = {Path(path) for path in generated.get('hashes', {})
+             if Path(path).resolve() != (root / 'info.yaml').resolve()}
+    if generated.get('original_config'):
+        paths.add(Path(generated['original_config']))
+    # Include HDL/SPICE include files, even when only their parent source is listed.
+    source_suffixes = {'.sp', '.spice', '.spi', '.cir', '.cdl', '.v', '.sv', '.vh', '.svh'}
+    if not generated.get('hashes'):
+        paths.update(root / name for name in project_files if Path(name).suffix.lower() in source_suffixes)
+    if not generated.get('original_config'):
+        candidate = root / 'lvs_config.json'
+        try:
+            import yaml
+            from .lvs import normalize_repo_path
+            info = yaml.safe_load((root / 'info.yaml').read_text())
+            candidate = root / normalize_repo_path(info['project']['lvs_config'])
+        except (OSError, ValueError, KeyError, TypeError, IntegrationError, yaml.YAMLError):
+            pass
+        if candidate.is_file():
+            paths.add(candidate)
+    if modified.is_file():
+        try:
+            from .lvs import load_lvs_config, resolve_json_variables
+            from .fullchip_lvs import SOURCE_KEYS, _as_list
+            resolved = resolve_json_variables(load_lvs_config(modified), uprj_root=str(root.resolve()))
+            for key in SOURCE_KEYS:
+                for reference in _as_list(resolved.get(key), key):
+                    reference = os.path.expandvars(reference)
+                    if '$' not in reference:
+                        path = Path(reference)
+                        paths.add(path if path.is_absolute() else root / path)
+        except (OSError, ValueError, KeyError, TypeError, IntegrationError):
+            pass
+    pending = list(paths)
+    visited = set()
+    while pending:
+        source = pending.pop().resolve()
+        if source in visited or source.suffix.lower() in ('.gds', '.oas', '.json', '.yaml', '.yml') or not source.is_file():
+            continue
+        visited.add(source)
+        for match in re.finditer(r'''(?im)^\s*\.(?:include|inc)\s+(?:"([^"]+)"|'([^']+)'|(\S+))''',
+                                 source.read_text(errors='replace')):
+            reference = next(value for value in match.groups() if value is not None)
+            reference = reference.replace('${UPRJ_ROOT}', str(root.resolve())).replace('$UPRJ_ROOT', str(root.resolve()))
+            reference = os.path.expandvars(reference)
+            if '$' in reference:
+                continue
+            child = Path(reference)
+            child = (child if child.is_absolute() else source.parent / child).resolve()
+            paths.add(child)
+            pending.append(child)
+    files = {str(path.resolve()).replace(str(run.resolve()), '<RUN>'): hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+             for path in sorted(paths)}
+    config_content = modified.read_text().replace(str(run.resolve()), '<RUN>') if modified.is_file() else None
+    transformed = [item.get('generated_sha256') for item in generated.get('source_transformations', [])]
+    payload = {'layout': gds_sha256, 'files': files, 'config': config_content, 'prepared_sources': transformed}
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
 
 class Display:
@@ -183,24 +243,23 @@ def validate_projects(config, staging, run, state, values, report):
             fingerprints[phase] = (gds_sha256 if phase == 'drc' else
                                    hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest())
         if lvs_commands:
-            tool_revision = None
-            try:
-                modified_config = json.loads(lvs_file.read_text())
-                tool_root = Path(modified_config.get('LVS_ROOT', ''))
-                if modified_config.get('LVS_ROOT') and (tool_root / '.git').exists():
-                    tool_revision = subprocess.run(['git', '-C', str(tool_root), 'rev-parse', 'HEAD'],
-                                                   check=True, capture_output=True, text=True).stdout.strip()
-            except (OSError, ValueError, subprocess.CalledProcessError):
-                pass
-            lvs_payload = {'files': project_files, 'commands': lvs_commands, 'tools': tools,
-                           'config': hashlib.sha256(lvs_file.read_bytes()).hexdigest() if lvs_file.exists() else None,
-                           'checker': code.get('workflow_check.py'), 'tool_revision': tool_revision,
-                           'generated_inputs': state.get('staged-project-configs', {}).get('projects', {}).get(team),
-                           'runner': hashlib.sha256(Path(__file__).with_name('fullchip_lvs.py').read_bytes()).hexdigest()}
-            fingerprints['lvs'] = hashlib.sha256(json.dumps(lvs_payload, sort_keys=True).encode()).hexdigest()
+            fingerprints['lvs'] = lvs_input_fingerprint(staging, team, lvs_file,
+                state.get('staged-project-configs', {}).get('projects', {}).get(team, {}),
+                project_files, run, gds_sha256)
         previous = cache.get(team, {})
         shared_root = staging.parent / '.chipathon-drc-cache' / hashlib.sha256(str(staging.resolve()).encode()).hexdigest()
         shared_path = shared_root / f'{team}.json'
+        lvs_shared = staging.parent / '.chipathon-lvs-cache' / hashlib.sha256(str(staging.resolve()).encode()).hexdigest() / f'{team}.json'
+        lvs_cache = previous.get('lvs_cache', {})
+        if lvs_shared.is_file():
+            try:
+                saved_lvs = json.loads(lvs_shared.read_text())
+                if not lvs_cache or saved_lvs.get('fingerprint') == fingerprints.get('lvs'):
+                    lvs_cache = saved_lvs
+            except (OSError, ValueError):
+                pass
+        reuse_lvs = (not config.get('_force_checks') and lvs_cache.get('fingerprint') == fingerprints.get('lvs')
+                     and lvs_cache.get('result') in ('pass', 'fail'))
         candidates = [('run state', previous.get('drc_cache', {}))]
         for source, path in [('project status', directory / 'status.json'), ('shared cache', shared_path)]:
             if path.is_file():
@@ -240,7 +299,7 @@ def validate_projects(config, staging, run, state, values, report):
                     'cache_source': source, 'forced': forced}
         result = {'audit': None, 'drc': None, 'lvs': None, 'lvs_config': str(lvs_file), 'fingerprints': fingerprints,
                   'status': 'auditing', 'report': str(directory / 'audit.csv'), 'artifacts': {},
-                  'drc_cache': drc_cache, 'drc_decision': decision,
+                  'drc_cache': drc_cache, 'lvs_cache': lvs_cache, 'drc_decision': decision,
                   'gds_file': selected_gds}
         def persist():
             with STATE_LOCK:
@@ -249,6 +308,13 @@ def validate_projects(config, staging, run, state, values, report):
                 save(directory / 'status.json', result)
                 save(directory / 'drc-decision.json', result['drc_decision'])
         def execute(phase, templates):
+            if phase == 'lvs' and reuse_lvs:
+                result['lvs'] = lvs_cache['result']
+                result['lvs_reused'] = True
+                result['artifacts']['lvs'] = lvs_cache.get('artifacts', {})
+                if lvs_cache.get('error'):
+                    result['lvs_error'] = lvs_cache['error']
+                return result['lvs'] == 'pass'
             if phase == 'drc' and reuse_drc:
                 result['drc_reused'] = True
                 result['drc'] = drc_cache['result']
@@ -268,7 +334,7 @@ def validate_projects(config, staging, run, state, values, report):
             previous_artifacts = previous.get('artifacts', {}).get(phase, {})
             artifacts_intact = all(Path(path).is_file() and hashlib.sha256(Path(path).read_bytes()).hexdigest() == digest
                                    for path, digest in previous_artifacts.items())
-            if (phase != 'drc' and not config.get('_force_checks') and artifacts_intact and previous.get('fingerprints', {}).get(phase) == fingerprints[phase]
+            if (phase == 'audit' and not config.get('_force_checks') and artifacts_intact and previous.get('fingerprints', {}).get(phase) == fingerprints[phase]
                     and previous.get(phase) in ('pass', 'fail')):
                 result[phase] = previous[phase]
                 if previous.get(f'{phase}_error'):
@@ -351,12 +417,7 @@ def validate_projects(config, staging, run, state, values, report):
         failures = [] if passed else ['drc fail' if result['drc'] == 'fail' else 'drc error']
         persist()
         if lvs_commands:
-            lvs_cached = (not config.get('_force_checks')
-                          and previous.get('fingerprints', {}).get('lvs') == fingerprints['lvs']
-                          and previous.get('lvs') in ('pass', 'fail')
-                          and all(Path(path).is_file() and hashlib.sha256(Path(path).read_bytes()).hexdigest() == digest
-                                  for path, digest in previous.get('artifacts', {}).get('lvs', {}).items()))
-            if not lvs_cached:
+            if not reuse_lvs:
                 result['status'] = 'lvs checking'
                 display.update(team, 'lvs checking')
                 persist()
@@ -366,6 +427,11 @@ def validate_projects(config, staging, run, state, values, report):
                 result['artifacts']['lvs'] = {**result['artifacts'].get('lvs', {}), **{entry['log']: hashlib.sha256(Path(entry['log']).read_bytes()).hexdigest()
                     for key, entry in state['steps'].items()
                     if key.startswith(f'project_lvs-{local["chip"]}-{team}-') and Path(entry.get('log', '')).is_file()}}
+            result['lvs_cache'] = {'fingerprint': fingerprints['lvs'], 'result': result['lvs'],
+                                   'error': result.get('lvs_error'), 'artifacts': result['artifacts'].get('lvs', {}),
+                                   'source_run': lvs_cache.get('source_run', str(run)) if reuse_lvs else str(run)}
+            lvs_shared.parent.mkdir(parents=True, exist_ok=True)
+            save(lvs_shared, result['lvs_cache'])
         result['status'] = '; '.join(failures) if failures else 'passed'
         persist()
         display.update(team, result['status'])

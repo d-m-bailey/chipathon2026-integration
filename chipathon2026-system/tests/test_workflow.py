@@ -1334,3 +1334,64 @@ def test_new_run_no_differences_still_validates_existing_staging(tmp_path, monke
     assert invoke('stage') == 0
     state = json.loads((run / 'state.json').read_text())
     assert state['project_checks']['A01']['status'] == 'passed'
+
+
+def test_lvs_fingerprint_tracks_only_config_sources_and_layout(tmp_path):
+    from chipathon2026_integration.staging_checks import lvs_input_fingerprint
+    from chipathon2026_integration.workflow import snapshot
+    staging = tmp_path / 'staging'
+    project = staging / 'A01'
+    project.mkdir(parents=True)
+    info, config, source, include, gds = [project / name for name in
+        ('info.yaml', 'custom.json', 'core.spice', 'leaf.model', 'core.gds')]
+    info.write_text('project:\n  lvs_config: custom.json\n')
+    config.write_text('{"TOP_SOURCE":"core"}')
+    source.write_text('.include leaf.model\n.subckt core a b\n.ends core\n')
+    include.write_text('model v1')
+    gds.write_bytes(b'layout v1')
+    run = tmp_path / 'run1'
+    modified = run / 'staged-project-configs/A01/lvs_config.json'
+    modified.parent.mkdir(parents=True)
+    modified.write_text('{"TOP_SOURCE":"core"}')
+    generated = {'original_config': str(config), 'hashes': {str(path): 'hash' for path in (info, config, source, gds)}}
+    def fingerprint():
+        import hashlib
+        return lvs_input_fingerprint(staging, 'A01', modified, generated, snapshot(project), run,
+                                     hashlib.sha256(gds.read_bytes()).hexdigest())
+    original = fingerprint()
+    info.write_text('project:\n  lvs_config: custom.json\n# unrelated description\n')
+    (project / 'README.md').write_text('documentation')
+    (project / 'unused.spice').write_text('not selected')
+    (project / 'lvs_config.json').write_text('unused old config')
+    assert fingerprint() == original
+    for path in (config, source, include, gds):
+        before = fingerprint()
+        path.write_bytes(path.read_bytes() + b'\nchanged')
+        assert fingerprint() != before
+
+
+def test_lvs_results_reused_across_runs_until_sources_change(tmp_path, monkeypatch):
+    from chipathon2026_integration import workflow
+    from chipathon2026_integration.staging_checks import validate_projects
+    staging = tmp_path / 'staging'
+    project = staging / 'A01'
+    project.mkdir(parents=True)
+    (project / 'core.spice').write_text('source v1')
+    report = tmp_path / 'staging.report'
+    report.write_text(f'Data root: {staging}\nA01: staged\n  GDS saved: core.gds\n')
+    config = {'chips': [], '_jobs': 1, 'commands': {'staging_audit': [['audit']],
+        'project_drc': [['drc']], 'project_lvs': [['lvs']]}}
+    calls = []
+    monkeypatch.setattr(workflow, 'commands', lambda config, phase, *args: calls.append(phase))
+    for name in ('run1', 'run2'):
+        run = tmp_path / name
+        modified = run / 'staged-project-configs/A01/lvs_config.json'
+        modified.parent.mkdir(parents=True)
+        modified.write_text('modified config')
+        validate_projects(config, staging, run, {'steps': {}}, {}, report)
+    assert calls.count('project_lvs') == 1
+    (project / 'core.spice').write_text('source v2')
+    run = tmp_path / 'run2'
+    validate_projects(config, staging, run, {'steps': {}}, {}, report)
+    assert calls.count('project_lvs') == 2
+    assert calls.count('project_drc') == 1

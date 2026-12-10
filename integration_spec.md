@@ -3164,3 +3164,15 @@ After successful environment setup, collect extraction diagnostics even when
 use the extraction check's status. Full-chip LVS keeps its existing extraction,
 repair and comparison sequence. This supersedes the standalone forced-extraction
 and netlist-repair behavior described earlier.
+
+Project DRC execution remains keyed only by layout contents, or explicit force.
+Project LVS execution is keyed by the selected original and modified LVS
+configurations, referenced source files (including SPICE includes and prepared
+source copies), and layout contents. Unrelated project metadata/files,
+repository or checker-code changes, tool revisions, command changes and missing
+logs do not themselves trigger LVS. Normalize run-directory references in
+modified configurations so equivalent inputs in a new run can reuse LVS.
+Persist results under the staging sibling `.chipathon-lvs-cache`, scoped by
+staging-root hash and project. Preserve original log paths when reusing a
+result. `--force-checks` reruns both checks. This supersedes the earlier broad
+LVS fingerprint and saved-log-invalidation rules.

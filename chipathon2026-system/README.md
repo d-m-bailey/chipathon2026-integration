@@ -847,3 +847,10 @@ character, independently of parameter spelling. `R`/`ppolyf_u` and
 width/length parameters are already correct. Legacy W/L names are renamed
 independently as needed; correct names and already X-prefixed instances remain
 unchanged. Participant sources are preserved; generated copies carry changes.
+
+Project check rerun rules are now separate: DRC depends only on GDS contents;
+LVS depends on its selected LVS config, referenced sources/includes and layout.
+Unrelated metadata, repository/tool changes and missing logs do not rerun LVS.
+A shared `.chipathon-lvs-cache` beside staging permits reuse across run
+folders with equivalent inputs. Use `--force-checks` when you intentionally
+want to rerun against changed tools/rules or regenerate logs.
