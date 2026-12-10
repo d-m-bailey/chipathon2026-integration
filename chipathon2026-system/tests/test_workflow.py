@@ -1180,3 +1180,57 @@ def test_def_checks_visit_all_chip_yamls_independent_of_selected_projects(tmp_pa
     called.clear()
     workflow.audit_staging(config, staging, tmp_path, state, {})
     assert [value for phase, value in called if phase == 'project_defs'] == [chip['config'] for chip in chips]
+
+
+def test_standalone_configs_preserve_originals_and_do_not_need_integration(tmp_path, monkeypatch):
+    from chipathon2026_integration.standalone_lvs import generate_standalone_configs
+    from chipathon2026_integration import lvs
+    root = tmp_path / 'data/A01'
+    (root / 'checks').mkdir(parents=True)
+    (root / 'rtl').mkdir()
+    info = root / 'info.yaml'
+    info.write_text('project:\n  lvs_config: checks/lvs.json\n')
+    original = {'TOP_LAYOUT': 'original_top', 'TOP_SOURCE': 'original_source',
+                'LAYOUT_FILE': 'design.gds', 'LVS_VERILOG_FILES': ['$UPRJ_ROOT/rtl/design.v']}
+    config_path = root / 'checks/lvs.json'
+    config_path.write_text(json.dumps(original))
+    (root / 'design.gds').write_bytes(b'GDS')
+    (root / 'rtl/design.v').write_text('module original_source; endmodule')
+    monkeypatch.setattr(lvs, 'load_info', lambda path: {'project': {'lvs_config': 'checks/lvs.json'}})
+    before = config_path.read_bytes()
+    output = tmp_path / 'standalone'
+    manifest = generate_standalone_configs(root.parent, ['A01'], output)
+    assert manifest['projects']['A01']['status'] == 'ready'
+    modified = json.loads((output / 'A01/lvs_config.json').read_text())
+    assert modified['TOP_LAYOUT'] == 'original_top'
+    assert modified['TOP_SOURCE'] == 'original_source'
+    assert modified['A01_ROOT'] == str(root)
+    assert modified['LAYOUT_FILE'] == '$A01_ROOT/design.gds'
+    assert modified['LVS_VERILOG_FILES'] == ['$A01_ROOT/rtl/design.v']
+    assert config_path.read_bytes() == before
+    assert not (tmp_path / 'integrated').exists()
+
+
+def test_download_audit_report_filters_to_referenced_projects(tmp_path):
+    from chipathon2026_integration.workflow import selected_project_report
+    from chipathon2026_integration.gds_project_audit import parse_download_report
+    source = tmp_path / 'download.report'
+    text = 'Data root: data\nA01: owner/a01\n  info.yaml: info.yaml\n  GDS saved: a.gds\nB02: owner/b02\n  GDS saved: b.gds\n'
+    source.write_text(text)
+    filtered = selected_project_report(source, tmp_path / 'audit.report', tmp_path / 'data', {'A01'})
+    assert [record.team for record in parse_download_report(filtered)] == ['A01']
+    assert source.read_text() == text
+
+
+def test_staging_audit_excludes_projects_outside_chip_yamls(tmp_path, monkeypatch):
+    from chipathon2026_integration import workflow
+    from chipathon2026_integration.gds_project_audit import parse_download_report
+    staging = tmp_path / 'staging'
+    for team in ['A01', 'B02']:
+        (staging / team).mkdir(parents=True)
+        (staging / team / 'info.yaml').write_text('project: {}')
+    config = {'chips': [{'projects': ['A01']}], 'commands': {'staging_audit': [['audit']]}}
+    state = {'steps': {}, 'staged_hashes': workflow.snapshot(staging)}
+    monkeypatch.setattr(workflow, 'commands', lambda *args: None)
+    workflow.audit_staging(config, staging, tmp_path, state, {})
+    assert [record.team for record in parse_download_report(tmp_path / 'staging.report')] == ['A01']

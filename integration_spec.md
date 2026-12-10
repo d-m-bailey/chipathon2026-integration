@@ -3107,3 +3107,22 @@ filter this coverage by staging selections or affected-chip detection. The
 per-pair fingerprint still decides whether generation is necessary; checking
 all configured chips does not mean rebuilding up-to-date DEFs. This applies
 both during staging and during build's pre-audit checks.
+
+After download, generate standalone per-project LVS configurations under
+`<run_root>/download-project-configs/<TEAM>/lvs_config.json`, with a manifest
+recording original files, GDS paths, hashes and per-project generation errors.
+Resolve includes, normalize project-relative layout/source paths, preserve
+original top names and standalone extraction settings, and apply established
+legacy SPICE transformations only to separately generated source copies.
+Participant metadata/configuration/source files remain untouched. These
+configurations require no integrated chip artifacts. Recreate standalone
+configs from the actual staged files under `staged-project-configs` before
+staged validation so preserved local settings are respected. Integrated
+namespace/wrapper/top-level configuration remains an integration-time stage.
+
+Download and staged audits cover only projects referenced by the workflow's
+chip YAMLs. Use a filtered `download-audit.report` for the download audit;
+retain the complete owner-facing download report in repository-list order.
+Do not audit unrelated staged directories. DEF generation remains restricted
+to the exact project/variant pairs in all configured chip YAMLs. Download may
+still acquire all repo-list projects and prepare their standalone configs.

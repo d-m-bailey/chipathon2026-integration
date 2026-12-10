@@ -804,3 +804,16 @@ Pre-audit DEF checks visit every chip YAML in the workflow and each exact
 project/variant pair it lists, including chips with no newly staged projects.
 Only out-of-date or missing pairs are rebuilt. This coverage applies on both
 stage and build invocations; affected-chip filtering still controls integration.
+
+`prepare` generates independent project LVS configs in
+`download-project-configs/<TEAM>/lvs_config.json` under the run directory;
+`manifest.json` records hashes and generation errors. Layout/source paths and
+includes are normalized without changing original top names or participant
+files. They require no integrated layout. Staging regenerates standalone
+configs from actual staged/local files in `staged-project-configs`.
+
+Audits now cover only projects used by the workflow's chip YAMLs. Preparation
+uses `download-audit.report` (`{download_audit_report}` in command templates),
+leaving the complete owner-facing download report untouched. Staged audits
+exclude unrelated projects/directories. DEF freshness checks still cover all
+and only the exact team/variant pairs in the configured chip files.

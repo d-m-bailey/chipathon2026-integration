@@ -228,9 +228,44 @@ def interactive_selection(state: dict, data: Path, staging: Path, run: Path) -> 
     return selection
 
 
+def selected_project_report(source: Path, destination: Path, data_root: Path, teams) -> Path:
+    from .gds_project_audit import parse_download_report
+    lines = [f'Data root: {data_root}']
+    for record in parse_download_report(source):
+        if record.team in teams:
+            lines.append(f'{record.team}: {record.repository}')
+            lines.extend(f'  {key}: {value}' for key, value in record.fields.items() if key != 'project_root')
+    destination.write_text('\n'.join(lines) + '\n')
+    return destination
+
+
+def standalone_project_configs(config, data, run, state, teams, kind):
+    from .standalone_lvs import generate_standalone_configs
+    from .paths import LVS_ROOT
+    lvs_root = LVS_ROOT
+    # Honor the same LVS tool override as the integration command.
+    for command in config['commands'].get('integrate', []):
+        if '--lvs-root' in command:
+            lvs_root = Path(command[command.index('--lvs-root') + 1])
+            if not lvs_root.is_absolute():
+                lvs_root = Path(config['_cwd']) / lvs_root
+    manifest = generate_standalone_configs(data, teams, run / kind, lvs_root=lvs_root)
+    state[kind] = manifest
+    save(run / 'state.json', state)
+    ready = sum(project['status'] == 'ready' for project in manifest['projects'].values())
+    failed = len(manifest['projects']) - ready
+    print(f'{kind}: {ready} ready, {failed} errors; manifest: {run / kind / 'manifest.json'}', flush=True)
+    for team, project in manifest['projects'].items():
+        if project['status'] == 'error':
+            print(f'[{team}] standalone LVS config: {project["error"]}', file=sys.stderr, flush=True)
+
+
 def audit_staging(config: dict, staging: Path, run: Path, state: dict, values: dict) -> None:
     if snapshot(staging) != state['staged_hashes']:
         raise ValueError('Staged inputs changed before audit')
+    referenced = {team for chip in config['chips'] for team in chip['projects']}
+    standalone_project_configs(config, staging, run, state,
+                               [team for team in referenced if (staging / team).is_dir()], 'staged-project-configs')
     defs_config = dict(config)
     defs_config['commands'] = dict(config['commands'])
     if 'project_defs' not in defs_config['commands']:
@@ -249,7 +284,6 @@ def audit_staging(config: dict, staging: Path, run: Path, state: dict, values: d
     report = run / 'staging.report'
     lines = [f'Data root: {staging}']
     known = {team for chip in config['chips'] for team in chip['projects']}
-    known.update(path.name for path in staging.iterdir() if path.is_dir() and (path / 'info.yaml').exists())
     for team in sorted(known):
         root = staging / team
         if not root.is_dir():
@@ -455,7 +489,21 @@ def execute(args) -> None:
                 state['download_failures'] = manifest['failures']
                 print('Download partially completed; preserving staged versions of failed projects: '
                       + ', '.join(entry['team'] for entry in manifest['failures']))
-            commands(config, 'audit', values, run, state)
+            referenced = {team for chip in config['chips'] for team in chip['projects']}
+            downloaded = referenced - unavailable_projects(data)
+            if manifest_path.is_file():
+                downloaded = {entry['team'] for entry in json.loads(manifest_path.read_text()).get('projects', [])}
+            standalone_project_configs(config, data, run, state, downloaded, 'download-project-configs')
+            filtered_report = run / 'download-audit.report'
+            audit_config = {**config, 'commands': dict(config['commands'])}
+            if report_path.is_file():
+                selected_project_report(report_path, filtered_report, data, referenced)
+                audit_config['commands']['audit'] = [
+                    [arg.replace('{data_root}/download.report', '{download_audit_report}')
+                     .replace(str(report_path), '{download_audit_report}') for arg in command]
+                    for command in config['commands']['audit']]
+            values['download_audit_report'] = str(filtered_report)
+            commands(audit_config, 'audit', values, run, state)
             candidates, baseline = snapshot(data), snapshot(staging)
             # Operational metadata/history are not participant staging inputs.
             unavailable = unavailable_projects(data)
