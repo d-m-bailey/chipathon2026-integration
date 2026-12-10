@@ -787,8 +787,15 @@ relevant generation inputs. Reusing a team/variant in another chip with the
 same geometry therefore does not rebuild it. Legacy broad stamps are narrowed
 without an automatic rebuild, and each actual rebuild prints its reasons.
 
-Project DRC status now distinguishes `drc error` (the check completed and found
-violations) from `drc fail` (it could not run or complete). The helper records
+Project DRC status now distinguishes `drc fail` (the check completed and found
+violations) from `drc error` (it could not run or complete). The helper records
 the detailed outcome in `drc-status.json` beside the marker database, and
 `status.json`/the DRC cache retain it as well. This does not itself force a
 new DRC execution for unchanged GDS.
+
+Project `status.json` now stores `drc` as `pass`, `fail`, or `error`, and
+`gds_file` as the absolute input GDS path. Missing marker databases reconcile
+stale pass/fail records to `error` without automatically rerunning DRC; use
+`--force-checks` to regenerate the database. Corrections are also saved in run
+state and the shared cache. A check blocked by audit records `drc: error` and
+`drc_outcome: not_run`.

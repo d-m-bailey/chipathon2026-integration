@@ -31,11 +31,13 @@ def main(argv=None):
     parser.add_argument('--klayout', default='klayout')
     parser.add_argument('--decks', help='override rule tags (projects: all,-cup,-density,-dummy; top level: all,-cup)')
     args = parser.parse_args(argv)
+    layout = None
     try:
         if args.data_root is not None:
             if args.check != 'drc' or not args.team or not args.pdk_root or not args.pdk:
                 raise ValueError('Staged DRC requires --team, --pdk-root and --pdk')
             _, project_config, project_layout = resolve_project_data(args.data_root.resolve(), args.team)
+            layout = project_layout.resolve()
             manifest = {'hashes': {}, 'project_configs': [str(project_config)],
                         'environment': {'PDK_ROOT': str(args.pdk_root.resolve()), 'PDK': args.pdk}}
         elif args.manifest is not None:
@@ -84,18 +86,19 @@ def main(argv=None):
                    '-rd', f'topcell={top}', '-rd', f'decks={decks}', '-rd', f'report={report}']
         status = subprocess.run(command, env={**os.environ, **env, 'QT_QPA_PLATFORM': 'offscreen'}).returncode
         if status:
-            write_drc_status(output, 'execution_error', returncode=status)
+            write_drc_status(output, 'execution_error', returncode=status, gds_file=str(layout))
             return 2
         tree = ET.parse(report)
         count = len(tree.findall('.//items/item'))
-        write_drc_status(output, 'violations' if count else 'passed', violations=count, report=str(report))
+        write_drc_status(output, 'violations' if count else 'passed', violations=count, report=str(report), gds_file=str(layout))
         print(f'DRC violations: {count}; report: {report}')
         return 1 if count else 0
     except (IntegrationError, OSError, ValueError, KeyError, ET.ParseError, subprocess.CalledProcessError) as exc:
         print(f'ERROR: {exc}', file=sys.stderr)
         if args.check == 'drc':
             try:
-                write_drc_status(args.output.resolve(), 'execution_error', error=str(exc))
+                write_drc_status(args.output.resolve(), 'execution_error', error=str(exc),
+                                 gds_file=str(layout) if layout is not None else None)
             except OSError:
                 pass
             return 2

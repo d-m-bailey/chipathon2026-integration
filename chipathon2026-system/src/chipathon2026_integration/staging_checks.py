@@ -15,6 +15,32 @@ from .errors import IntegrationError
 from concurrent.futures import ThreadPoolExecutor
 
 
+def reconcile_drc(record, expected_reports=()):
+    """Normalize old cache meanings and mark unavailable reports as errors."""
+    record = dict(record)
+    artifacts = record.get('artifacts', {})
+    reports = [Path(path) for path in artifacts if path.endswith('.lyrdb')]
+    if not reports:
+        reports = list(expected_reports)
+    missing = [str(path) for path in reports if not path.is_file()]
+    if missing or (record.get('result') in ('fail', 'error') and not reports):
+        record.update(result='error', outcome='execution_error',
+                      error='Missing DRC marker database: ' + (', '.join(missing) or 'no report recorded'))
+    elif record.get('outcome') == 'execution_error':
+        record['result'] = 'error'
+    elif record.get('result') in ('fail', 'error'):
+        violations = False
+        for path in reports:
+            try:
+                violations |= bool(ET.parse(path).findall('.//items/item'))
+            except (OSError, ET.ParseError):
+                record.update(result='error', outcome='execution_error', error=f'Invalid DRC marker database: {path}')
+                return record
+        record['result'] = 'fail' if violations else 'error'
+        record['outcome'] = 'violations' if violations else 'execution_error'
+    return record
+
+
 class Display:
     def __init__(self, teams, mode='auto', jobs=4):
         self.rows = dict.fromkeys(teams)
@@ -161,9 +187,19 @@ def validate_projects(config, staging, run, state, values, report):
                     pass
         matching = [(source, saved) for source, saved in candidates
                     if 'gds_sha256' in saved and saved['gds_sha256'] == gds_sha256
-                    and saved.get('result') in ('pass', 'fail')]
+                    and saved.get('result') in ('pass', 'fail', 'error')]
         source, drc_cache = (matching[0] if matching else
                              next(((source, saved) for source, saved in candidates if saved), ('none', {})))
+        expected_reports = [Path(command[command.index('--output') + 1].format_map(local)) / 'drc.lyrdb'
+                            for command in drc_commands if '--output' in command]
+        if matching:
+            drc_cache = reconcile_drc(drc_cache, expected_reports)
+        selected_gds = str(gds_path.resolve()) if gds_sha256 is not None else drc_cache.get('gds_file')
+        if selected_gds is None and record.gds_saved:
+            path = Path(record.gds_saved)
+            selected_gds = str((path if path.is_absolute() else staging / team / path).resolve())
+        if matching:
+            drc_cache['gds_file'] = selected_gds
         forced = bool(config.get('_force_checks'))
         reuse_drc = bool(matching) and not forced
         reason = ('unchanged GDS; reusing result' if reuse_drc else
@@ -178,7 +214,8 @@ def validate_projects(config, staging, run, state, values, report):
                     'cache_source': source, 'forced': forced}
         result = {'audit': None, 'drc': None, 'fingerprints': fingerprints,
                   'status': 'auditing', 'report': str(directory / 'audit.csv'), 'artifacts': {},
-                  'drc_cache': drc_cache, 'drc_decision': decision}
+                  'drc_cache': drc_cache, 'drc_decision': decision,
+                  'gds_file': selected_gds}
         def persist():
             with STATE_LOCK:
                 cache[team] = dict(result)
@@ -231,6 +268,12 @@ def validate_projects(config, staging, run, state, values, report):
         display.update(team, 'auditing')
         if not execute('audit', audit_commands):
             result['status'] = 'audit error'
+            result['drc'] = 'error'
+            result['drc_outcome'] = 'not_run'
+            result['drc_error'] = 'DRC not run because audit failed'
+            if matching:
+                shared_root.mkdir(parents=True, exist_ok=True)
+                save(shared_path, drc_cache)
             result['drc_decision'] = {**decision, 'action': 'not run', 'reason': 'audit failed'}
             persist()
             display.update(team, result['status'])
@@ -266,9 +309,16 @@ def validate_projects(config, staging, run, state, values, report):
                                'error': result.get('drc_error'),
                                'source_run': drc_cache.get('source_run', str(run))
                                if result.get('drc_reused') else str(run)}
+        result['drc_cache']['gds_file'] = result['gds_file']
+        result['drc_cache'] = reconcile_drc(result['drc_cache'], expected_reports)
+        result['drc'] = result['drc_cache']['result']
+        result['drc_outcome'] = result['drc_cache'].get('outcome')
+        if result['drc_cache'].get('error'):
+            result['drc_error'] = result['drc_cache']['error']
+        passed = result['drc'] == 'pass'
         shared_root.mkdir(parents=True, exist_ok=True)
         save(shared_path, result['drc_cache'])
-        result['status'] = 'passed' if passed else 'drc error' if outcome == 'violations' else 'drc fail'
+        result['status'] = 'passed' if passed else 'drc fail' if result['drc'] == 'fail' else 'drc error'
         persist()
         display.update(team, result['status'])
         return passed

@@ -705,7 +705,7 @@ def test_stage_parallel_project_checks_continue_after_failure_and_cache(tmp_path
     with pytest.raises(ValueError, match='checks failed'):
         validate_projects(config, staging, tmp_path, state, {}, report)
     assert state['project_checks']['A01']['audit'] == 'fail'
-    assert state['project_checks']['A01']['drc'] is None
+    assert state['project_checks']['A01']['drc'] == 'error'
     assert state['project_checks']['B02']['audit'] == 'pass'
     assert state['project_checks']['B02']['drc'] == 'pass'
     assert ('A01', 'project_drc') not in calls
@@ -757,8 +757,8 @@ def test_stage_records_drc_failure_and_reuses_it_without_rerun(tmp_path):
     assert invoke('stage') == 1
     status = json.loads((run / 'projects/A01/status.json').read_text())
     assert status['audit'] == 'pass'
-    assert status['drc'] == 'fail'
-    assert status['status'] == 'drc fail'
+    assert status['drc'] == 'error'
+    assert status['status'] == 'drc error'
     log = run / 'project_drc-chip-A01-0.log'
     previous = log.stat().st_mtime_ns
     assert invoke('build') == 1
@@ -822,7 +822,10 @@ def test_staging_cache_rechecks_only_needed_phase_and_missing_artifacts(tmp_path
     validate_projects(config, staging, tmp_path, state, values, report)
     assert calls == ['staging_audit', 'project_drc', 'staging_audit']
     (tmp_path / 'drc/drc.lyrdb').unlink()
-    validate_projects(config, staging, tmp_path, state, values, report)
+    import pytest
+    with pytest.raises(ValueError, match='checks failed'):
+        validate_projects(config, staging, tmp_path, state, values, report)
+    assert state['project_checks']['A01']['drc'] == 'error'
     assert len(calls) == 3  # Missing marker DB does not rerun unchanged GDS.
     config['_force_checks'] = True
     validate_projects(config, staging, tmp_path, state, values, report)
@@ -1106,6 +1109,50 @@ raise SystemExit(1)
     (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml']}))
     assert invoke('stage') == 1
     status = json.loads((run / 'projects/A01/status.json').read_text())
-    assert status['status'] == 'drc error'
+    assert status['status'] == 'drc fail'
+    assert status['drc'] == 'fail'
     assert status['drc_outcome'] == 'violations'
     assert status['drc_cache']['outcome'] == 'violations'
+
+
+def test_missing_cached_violation_report_updates_error_without_rerunning(tmp_path, monkeypatch):
+    import hashlib
+    from chipathon2026_integration.staging_checks import validate_projects
+    from chipathon2026_integration import workflow, lvs
+    staging = tmp_path / 'staging'
+    project = staging / 'A01'
+    project.mkdir(parents=True)
+    gds = project / 'core.gds'
+    gds.write_bytes(b'unchanged layout')
+    monkeypatch.setattr(lvs, 'resolve_project_data', lambda *args: (project / 'info.yaml', project / 'lvs.json', gds))
+    missing = tmp_path / 'removed/drc.lyrdb'
+    cached = {'gds_sha256': hashlib.sha256(gds.read_bytes()).hexdigest(), 'result': 'fail',
+              'outcome': 'violations', 'artifacts': {str(missing): 'previous report hash'}}
+    state = {'steps': {}, 'project_checks': {'A01': {'drc_cache': cached}}}
+    report = tmp_path / 'staging.report'
+    report.write_text(f'Data root: {staging}\nA01: staged\n  GDS saved: core.gds\n')
+    calls = []
+    monkeypatch.setattr(workflow, 'commands', lambda config, phase, *args: calls.append(phase))
+    config = {'chips': [], '_jobs': 1, 'commands': {'staging_audit': [['audit']], 'project_drc': [['drc']]}}
+    import pytest
+    with pytest.raises(ValueError, match='checks failed'):
+        validate_projects(config, staging, tmp_path, state, {}, report)
+    assert calls == ['staging_audit']
+    saved = json.loads((tmp_path / 'projects/A01/status.json').read_text())
+    assert saved['drc'] == 'error'
+    assert saved['status'] == 'drc error'
+    assert saved['drc_cache']['result'] == 'error'
+    assert saved['drc_reused'] is True
+    assert saved['gds_file'] == str(gds)
+    assert saved['drc_cache']['gds_file'] == str(gds)
+    assert 'Missing DRC marker database' in saved['drc_error']
+
+
+def test_cached_violations_use_fail_and_execution_errors_use_error(tmp_path):
+    from chipathon2026_integration.staging_checks import reconcile_drc
+    marker = tmp_path / 'drc.lyrdb'
+    marker.write_text('<report-database><items><item/></items></report-database>')
+    record = {'result': 'fail', 'outcome': 'violations', 'artifacts': {str(marker): 'hash'}}
+    assert reconcile_drc(record)['result'] == 'fail'
+    record['outcome'] = 'execution_error'
+    assert reconcile_drc(record)['result'] == 'error'

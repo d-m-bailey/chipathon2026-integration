@@ -3077,12 +3077,26 @@ fingerprint, without forcing regeneration solely for that normalization.
 Print specific reasons for each rebuild, including changed relevant inputs,
 selected geometry/options, and missing or modified outputs.
 
-Project status distinguishes a completed DRC with violations (`drc error`)
-from an inability to execute or complete the check (`drc fail`). The DRC helper
+Project status distinguishes a completed DRC with violations (`drc fail`)
+from an inability to execute or complete the check (`drc error`). The DRC helper
 writes `drc-status.json` with outcome `passed`, `violations`, or
 `execution_error`. Persist the outcome in project status and the GDS-keyed
-cache without changing the existing audit/DRC pass/fail fields. Reused cached
+cache. Audit remains pass/fail; DRC uses pass/fail/error as defined below. Reused cached
 failures retain this distinction; older cached failures may infer violations
 from their marker database without rerunning DRC. Clear active worker lines
 for either final failure status. Missing layout, tool/deck/process failure,
 or missing/invalid reports are execution errors.
+
+Final project `status.json` DRC values are `pass` (completed without violations),
+`fail` (completed with violations), or `error` (not run, unable to complete, or
+missing marker database). Display `drc fail` for violations and `drc error` for
+execution/missing-report errors. Audit-blocked checks record `drc: error` with
+`drc_outcome: not_run`. Running/pending checks may temporarily have null status.
+
+Reconcile cached records without rerunning DRC: if a recorded or expected
+`.lyrdb` is absent, change any stale pass/fail result to `error` and persist
+the correction in run state, project status and the shared DRC cache. GDS/force
+rules still control execution; report absence alone does not launch DRC.
+Store the absolute input `gds_file` in project status, the shared cache and
+the standalone helper's `drc-status.json`. Existing decision records also
+retain the resolved input path.
