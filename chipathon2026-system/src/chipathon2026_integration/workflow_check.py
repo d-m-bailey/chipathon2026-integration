@@ -30,7 +30,7 @@ def main(argv=None):
         if args.data_root is not None:
             if args.check != 'drc' or not args.team or not args.pdk_root or not args.pdk:
                 raise ValueError('Staged DRC requires --team, --pdk-root and --pdk')
-            _, project_config, _ = resolve_project_data(args.data_root.resolve(), args.team)
+            _, project_config, project_layout = resolve_project_data(args.data_root.resolve(), args.team)
             manifest = {'hashes': {}, 'project_configs': [str(project_config)],
                         'environment': {'PDK_ROOT': str(args.pdk_root.resolve()), 'PDK': args.pdk}}
         elif args.manifest is not None:
@@ -65,7 +65,9 @@ def main(argv=None):
         resolved = resolve_json_variables({**env, **load_lvs_config(config)},
                                           uprj_root=str((args.data_root / args.team).resolve())
                                           if args.data_root else None)
-        layout = _runtime_layout_path(resolved, {**os.environ, **env})
+        # Integration discovery already normalizes bare, ./ and UPRJ_ROOT paths.
+        # Reuse that exact staged layout instead of resolving bare paths against cwd.
+        layout = project_layout.resolve() if args.data_root is not None else _runtime_layout_path(resolved, {**os.environ, **env})
         top = resolved['TOP_LAYOUT'] if args.team else manifest['chip_name']
         if '$' in str(layout) or '$' in top or not layout.is_file():
             raise ValueError(f'Unresolved or missing DRC layout: {layout}, {top}')

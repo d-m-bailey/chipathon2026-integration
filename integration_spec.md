@@ -3035,3 +3035,10 @@ rendering based on the number of projects or terminal height.
 in-place rendering on TTYs and plain transitions for redirected output. No
 TERM capability condition is required. Plain output suppresses identical
 status transitions. Final results are sorted by project name.
+
+Staged project DRC uses the GDS path returned by integration's shared
+`resolve_project_data` resolver. Bare `LAYOUT_FILE` paths and `./` paths are
+relative to `<staging_root>/<TEAM>`, just like `$UPRJ_ROOT/` or `${UPRJ_ROOT}/`
+paths, never relative to the workflow process working directory. Configured
+variables are resolved before repository-path normalization. Do not modify
+the participant LVS configuration to achieve this normalization.

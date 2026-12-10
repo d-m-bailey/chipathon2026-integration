@@ -759,3 +759,7 @@ by the ordered project/result list. Every rewritten line is cleared first.
 There is no terminal-height fallback. `auto` uses in-place rendering on TTYs;
 redirected output uses plain transitions. `--progress plain` and
 `--progress tty` remain available as explicit overrides.
+
+Staged DRC uses integration's project-data resolver for `LAYOUT_FILE`: bare
+paths, `./` paths, and `$UPRJ_ROOT/` paths all resolve under the staged team
+directory. It no longer interprets bare paths against the current directory.

@@ -930,3 +930,33 @@ def test_progress_uses_jobs_rows_regardless_of_project_count_or_terminal_height(
     display.update('A00', 'auditing')
     assert terminal.getvalue().count('\r\n') == 2
     assert 'A29' not in terminal.getvalue()
+
+
+def test_staged_drc_normalizes_missing_layout_prefix_like_integration(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from chipathon2026_integration import workflow_check
+    from chipathon2026_integration.lvs import resolve_project_data
+    from chipathon2026_integration import lvs
+    team_root = tmp_path / 'staging/B29'
+    (team_root / 'gds').mkdir(parents=True)
+    layout = team_root / 'gds/core.gds'
+    layout.write_bytes(b'GDS')
+    (team_root / 'info.yaml').write_text('project:\n  lvs_config: lvs.json\npins: []\n')
+    # Isolate pin-schema validation; exercise the real integration path resolver.
+    monkeypatch.setattr(lvs, 'load_info', lambda path: {'project': {'lvs_config': 'lvs.json'}})
+    monkeypatch.setattr(workflow_check, 'resolve_project_data', resolve_project_data)
+    monkeypatch.chdir(tmp_path)
+    seen = []
+    def run(argv, **kwargs):
+        seen.append(argv)
+        assert f'input={layout}' in argv
+        report = Path(next(arg.removeprefix('report=') for arg in argv if arg.startswith('report=')))
+        report.write_text('<report-database><items/></report-database>')
+        return SimpleNamespace(returncode=0)
+    monkeypatch.setattr(workflow_check.subprocess, 'run', run)
+    for reference in ['gds/$TOP_SOURCE.gds', './gds/core.gds', '$UPRJ_ROOT/gds/core.gds', '${UPRJ_ROOT}/gds/core.gds']:
+        (team_root / 'lvs.json').write_text(json.dumps({
+            'LAYOUT_FILE': reference, 'TOP_SOURCE': 'core', 'TOP_LAYOUT': 'core'}))
+        assert workflow_check.main(['drc', '--data-root', str(team_root.parent), '--team', 'B29',
+            '--pdk-root', str(tmp_path / 'pdks'), '--pdk', 'gf180mcuD', '--output', str(tmp_path / 'checks')]) == 0
+    assert len(seen) == 4
