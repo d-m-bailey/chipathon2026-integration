@@ -128,33 +128,50 @@ def validate_projects(config, staging, run, state, values, report):
             drc_commands.append(command)
         fingerprints = {}
         project_files = snapshot(staging / team)
-        drc_inputs = project_files
+        gds_sha256 = None
         try:
-            from .lvs import resolve_project_data, load_lvs_config, resolve_json_variables
-            _, lvs_path, gds_path = resolve_project_data(staging, team)
-            resolved = resolve_json_variables(load_lvs_config(lvs_path))
-            drc_inputs = {'layout': str(gds_path.resolve()), 'top': resolved.get('TOP_LAYOUT'),
-                          'gds_sha256': hashlib.sha256(gds_path.read_bytes()).hexdigest()}
+            from .lvs import resolve_project_data
+            _, _, gds_path = resolve_project_data(staging, team)
+            gds_sha256 = hashlib.sha256(gds_path.read_bytes()).hexdigest()
         except (OSError, ValueError, KeyError, TypeError, IntegrationError):
-            # Custom checks can support metadata outside the standard resolver.
+            # An unresolved layout can still produce a cached execution failure.
             pass
         for phase, templates in [('audit', audit_commands), ('drc', drc_commands)]:
             phase_code = {name: digest for name, digest in code.items()
                           if name == 'staging_checks.py' or
                           (phase == 'audit' and name in ('gds_project_audit.py', 'klayout_gds_inspect.py')) or
                           (phase == 'drc' and name == 'workflow_check.py')}
-            payload = {'files': project_files if phase == 'audit' else drc_inputs,
+            payload = {'files': project_files,
                        'commands': templates, 'pdk': pdk_files, 'code': phase_code, 'tools': tools}
-            fingerprints[phase] = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+            fingerprints[phase] = (gds_sha256 if phase == 'drc' else
+                                   hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest())
         previous = cache.get(team, {})
+        shared_root = staging.parent / '.chipathon-drc-cache' / hashlib.sha256(str(staging.resolve()).encode()).hexdigest()
+        shared_path = shared_root / f'{team}.json'
+        drc_cache = previous.get('drc_cache', {})
+        if shared_path.is_file():
+            try:
+                drc_cache = json.loads(shared_path.read_text())
+            except (OSError, ValueError):
+                pass
         result = {'audit': None, 'drc': None, 'fingerprints': fingerprints,
-                  'status': 'auditing', 'report': str(directory / 'audit.csv'), 'artifacts': {}}
+                  'status': 'auditing', 'report': str(directory / 'audit.csv'), 'artifacts': {},
+                  'drc_cache': drc_cache}
         def persist():
             with STATE_LOCK:
                 cache[team] = dict(result)
                 save(run / 'state.json', state)
                 save(directory / 'status.json', result)
         def execute(phase, templates):
+            if (phase == 'drc' and not config.get('_force_checks')
+                    and 'gds_sha256' in drc_cache and drc_cache['gds_sha256'] == gds_sha256
+                    and drc_cache.get('result') in ('pass', 'fail')):
+                result['drc_reused'] = True
+                result['drc'] = drc_cache['result']
+                result['artifacts']['drc'] = drc_cache.get('artifacts', {})
+                if drc_cache.get('error'):
+                    result['drc_error'] = drc_cache['error']
+                return drc_cache['result'] == 'pass'
             artifact_paths = [directory / 'audit.csv'] if phase == 'audit' else []
             if phase == 'drc':
                 for command in templates:
@@ -163,7 +180,7 @@ def validate_projects(config, staging, run, state, values, report):
             previous_artifacts = previous.get('artifacts', {}).get(phase, {})
             artifacts_intact = all(Path(path).is_file() and hashlib.sha256(Path(path).read_bytes()).hexdigest() == digest
                                    for path, digest in previous_artifacts.items())
-            if (not config.get('_force_checks') and artifacts_intact and previous.get('fingerprints', {}).get(phase) == fingerprints[phase]
+            if (phase != 'drc' and not config.get('_force_checks') and artifacts_intact and previous.get('fingerprints', {}).get(phase) == fingerprints[phase]
                     and previous.get(phase) in ('pass', 'fail')):
                 result[phase] = previous[phase]
                 result['artifacts'][phase] = previous_artifacts
@@ -197,6 +214,13 @@ def validate_projects(config, staging, run, state, values, report):
         result['status'] = 'drc checking'
         persist()
         passed = execute('drc', drc_commands)
+        result['drc_cache'] = {'gds_sha256': gds_sha256, 'result': result['drc'],
+                               'artifacts': result['artifacts'].get('drc', {}),
+                               'error': result.get('drc_error'),
+                               'source_run': drc_cache.get('source_run', str(run))
+                               if result.get('drc_reused') else str(run)}
+        shared_root.mkdir(parents=True, exist_ok=True)
+        save(shared_path, result['drc_cache'])
         result['status'] = 'passed' if passed else 'drc error'
         persist()
         display.update(team, result['status'])

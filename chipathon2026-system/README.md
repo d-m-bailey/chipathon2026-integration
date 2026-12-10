@@ -763,3 +763,13 @@ redirected output uses plain transitions. `--progress plain` and
 Staged DRC uses integration's project-data resolver for `LAYOUT_FILE`: bare
 paths, `./` paths, and `$UPRJ_ROOT/` paths all resolve under the staged team
 directory. It no longer interprets bare paths against the current directory.
+
+Project DRC now reruns only when the GDS bytes change or `--force-checks` is
+used. Metadata, repository/tool/rule changes and missing marker databases do
+not trigger DRC. Audits still have their separate input checks. To rerun against
+changed rules or regenerate a missing `.lyrdb`, explicitly use `--force-checks`.
+
+DRC results survive later audit failures and are shared across run directories
+through `.chipathon-drc-cache` beside the staging root. Reused artifact paths
+refer to the original run. Older results without a GDS-keyed record require
+one initial check to establish the new cache.

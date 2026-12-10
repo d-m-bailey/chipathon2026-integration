@@ -823,8 +823,11 @@ def test_staging_cache_rechecks_only_needed_phase_and_missing_artifacts(tmp_path
     assert calls == ['staging_audit', 'project_drc', 'staging_audit']
     (tmp_path / 'drc/drc.lyrdb').unlink()
     validate_projects(config, staging, tmp_path, state, values, report)
+    assert len(calls) == 3  # Missing marker DB does not rerun unchanged GDS.
+    config['_force_checks'] = True
+    validate_projects(config, staging, tmp_path, state, values, report)
     assert calls[-1] == 'project_drc'
-    assert len(calls) == 4
+    assert len(calls) == 5
 
 
 def test_prepare_partial_download_allows_staging_good_projects(tmp_path, monkeypatch):
@@ -960,3 +963,51 @@ def test_staged_drc_normalizes_missing_layout_prefix_like_integration(tmp_path, 
         assert workflow_check.main(['drc', '--data-root', str(team_root.parent), '--team', 'B29',
             '--pdk-root', str(tmp_path / 'pdks'), '--pdk', 'gf180mcuD', '--output', str(tmp_path / 'checks')]) == 0
     assert len(seen) == 4
+
+
+def test_drc_cache_depends_only_on_gds_across_metadata_tools_and_runs(tmp_path, monkeypatch):
+    from chipathon2026_integration.staging_checks import validate_projects
+    from chipathon2026_integration import workflow, lvs
+    staging = tmp_path / 'staging'
+    project = staging / 'A01'
+    project.mkdir(parents=True)
+    info = project / 'info.yaml'
+    info.write_text('metadata')
+    lvs_path = project / 'lvs.json'
+    lvs_path.write_text('{}')
+    gds = project / 'core.gds'
+    gds.write_bytes(b'original layout')
+    monkeypatch.setattr(lvs, 'resolve_project_data', lambda *args: (info, lvs_path, gds))
+    pdk = tmp_path / 'pdk'
+    pdk.mkdir()
+    deck = pdk / 'rules.drc'
+    deck.write_text('rules v1')
+    report = tmp_path / 'staging.report'
+    report.write_text(f'Data root: {staging}\nA01: staged\n  info.yaml: info.yaml\n  GDS saved: core.gds\n')
+    calls = []
+    def command(config, phase, values, run, state):
+        calls.append(phase)
+    monkeypatch.setattr(workflow, 'commands', command)
+    config = {'chips': [], '_jobs': 1, 'commands': {
+        'staging_audit': [['audit', '--tech-pdk', str(pdk)]], 'project_drc': [['drc']]}}
+    first = tmp_path / 'run1'
+    first.mkdir()
+    state = {'steps': {}}
+    validate_projects(config, staging, first, state, {}, report)
+    assert calls.count('project_drc') == 1
+    info.write_text('changed metadata')
+    lvs_path.write_text('{"TOP_LAYOUT": "renamed"}')
+    deck.write_text('changed rules')
+    config['commands']['project_drc'][0].append('--changed-tool-option')
+    validate_projects(config, staging, first, state, {}, report)
+    assert calls.count('project_drc') == 1
+    second = tmp_path / 'run2'
+    second.mkdir()
+    validate_projects(config, staging, second, {'steps': {}}, {}, report)
+    assert calls.count('project_drc') == 1
+    gds.write_bytes(b'changed layout')
+    validate_projects(config, staging, second, {'steps': {}}, {}, report)
+    assert calls.count('project_drc') == 2
+    config['_force_checks'] = True
+    validate_projects(config, staging, second, {'steps': {}}, {}, report)
+    assert calls.count('project_drc') == 3

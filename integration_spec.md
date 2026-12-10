@@ -3042,3 +3042,19 @@ relative to `<staging_root>/<TEAM>`, just like `$UPRJ_ROOT/` or `${UPRJ_ROOT}/`
 paths, never relative to the workflow process working directory. Configured
 variables are resolved before repository-path normalization. Do not modify
 the participant LVS configuration to achieve this normalization.
+
+Project DRC cache validity depends exclusively on the selected GDS contents
+(SHA-256), or an explicit `--force-checks` request. Changes to metadata,
+`TOP_LAYOUT`, repository contents, validation code, commands, PDK/rules or tool
+versions must not rerun DRC when GDS bytes are unchanged. Renaming or moving
+the selected file without changing its bytes also does not invalidate DRC.
+Missing or modified marker databases do not automatically rerun DRC; use force
+to regenerate them. This supersedes the earlier broader DRC fingerprint and
+artifact-invalidation rules; audit invalidation remains independent.
+
+Retain DRC pass/fail separately from audit state, including when a later audit
+fails. Persist shared per-project DRC records under the staging directory's
+sibling `.chipathon-drc-cache/<staging-root-hash>/` so new run directories can
+reuse results for the same staging root. Reused marker database paths continue
+to point to the original run's artifact. An initial check is required when no
+GDS-keyed result exists; existing older cache records may need one such check.
