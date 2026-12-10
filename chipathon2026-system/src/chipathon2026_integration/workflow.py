@@ -570,10 +570,16 @@ def execute(args) -> None:
                 if not record['files']:
                     print('No files selected; staging unchanged.')
                     if not record.get('cancelled'):
+                        if snapshot(staging) != baseline:
+                            raise ValueError('Staging changed during review; rerun stage')
                         record_stage_attempt(run, state, record)
-                        save(state_path, state)
-                        if previous_staged is not None:
+                        if staging.is_dir():
+                            state['staged_hashes'] = baseline
+                            state.setdefault('selected', [])
+                            save(state_path, state)
                             audit_staging(config, staging, run, state, values)
+                        else:
+                            save(state_path, state)
                     return
             selection = record['files']
             if not selection or len(selection) != len(set(selection)):

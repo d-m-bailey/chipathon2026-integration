@@ -1303,3 +1303,34 @@ def test_stage_audit_drc_lvs_stay_on_same_worker_and_cache_lvs_inputs(tmp_path, 
                         calls.append((values['team'], phase, threading.get_ident())))
     validate_projects(config, staging, tmp_path, state, {}, report)
     assert [entry[:2] for entry in calls[count:]] == [('A01', 'project_lvs')]
+
+
+def test_new_run_skip_all_updates_still_validates_existing_staging(tmp_path, monkeypatch):
+    run, invoke = setup(tmp_path)
+    staged = tmp_path / 'integration-data/A01'
+    staged.mkdir(parents=True)
+    (staged / 'info.yaml').write_text('locally maintained metadata')
+    assert invoke('prepare') == 0
+    monkeypatch.setattr('builtins.input', lambda prompt: 's')
+    assert invoke('stage') == 0
+    state = json.loads((run / 'state.json').read_text())
+    assert state['selected'] == []
+    assert state['staged_hashes']
+    assert state['project_checks']['A01']['audit'] == 'pass'
+    assert state['project_checks']['A01']['drc'] == 'pass'
+    assert state['project_checks']['A01']['lvs'] == 'pass'
+    assert (staged / 'info.yaml').read_text() == 'locally maintained metadata'
+    assert (tmp_path / 'order').read_text().splitlines() == [
+        'download', 'audit', 'audit', 'project_drc', 'project_lvs']
+
+
+def test_new_run_no_differences_still_validates_existing_staging(tmp_path, monkeypatch):
+    run, invoke = setup(tmp_path)
+    staged = tmp_path / 'integration-data/A01'
+    staged.mkdir(parents=True)
+    (staged / 'info.yaml').write_text('new')
+    assert invoke('prepare') == 0
+    monkeypatch.setattr('builtins.input', lambda prompt: (_ for _ in ()).throw(AssertionError('No prompt expected')))
+    assert invoke('stage') == 0
+    state = json.loads((run / 'state.json').read_text())
+    assert state['project_checks']['A01']['status'] == 'passed'

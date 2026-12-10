@@ -3143,3 +3143,10 @@ for standalone configurations, with independent extraction/output directories.
 Project LVS is no longer repeated after integration; build retains integrated
 top-level DRC/LVS. This supersedes the earlier post-integration project LVS
 ordering.
+
+Skipping all updates on a new run does not skip staged validation. If a staging
+tree exists, snapshot it and run referenced project DEF freshness checks and
+audit/DRC/LVS pipelines even when no files were selected. Reuse eligible cached
+results normally. Explicitly quitting review still cancels validation. Check
+that staging did not change during interactive review before accepting the
+snapshot. Missing staging trees cannot be validated.

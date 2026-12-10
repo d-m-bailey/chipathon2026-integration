@@ -829,3 +829,8 @@ The example's `project_lvs` command now uses `--config '{project_lvs_config}'`.
 Older built-in commands using `--manifest` are adapted automatically during
 staging. Project LVS is removed from post-integration build tasks; top-level
 DRC and LVS remain there.
+
+Skipping every proposed update still validates the existing staging tree,
+even in a new run directory: DEF freshness, audit, DRC and LVS checks run or
+reuse eligible results. Choosing quit cancels instead. No staging tree is
+created when nothing is selected and none exists.
