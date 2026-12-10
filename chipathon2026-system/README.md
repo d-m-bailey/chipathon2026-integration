@@ -799,3 +799,8 @@ stale pass/fail records to `error` without automatically rerunning DRC; use
 `--force-checks` to regenerate the database. Corrections are also saved in run
 state and the shared cache. A check blocked by audit records `drc: error` and
 `drc_outcome: not_run`.
+
+Pre-audit DEF checks visit every chip YAML in the workflow and each exact
+project/variant pair it lists, including chips with no newly staged projects.
+Only out-of-date or missing pairs are rebuilt. This coverage applies on both
+stage and build invocations; affected-chip filtering still controls integration.

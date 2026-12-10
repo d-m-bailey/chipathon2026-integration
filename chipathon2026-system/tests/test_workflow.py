@@ -1156,3 +1156,27 @@ def test_cached_violations_use_fail_and_execution_errors_use_error(tmp_path):
     assert reconcile_drc(record)['result'] == 'fail'
     record['outcome'] = 'execution_error'
     assert reconcile_drc(record)['result'] == 'error'
+
+
+def test_def_checks_visit_all_chip_yamls_independent_of_selected_projects(tmp_path, monkeypatch):
+    from chipathon2026_integration import workflow
+    staging = tmp_path / 'staging'
+    (staging / 'A01').mkdir(parents=True)
+    (staging / 'A01/info.yaml').write_text('project: {}')
+    chips = [dict(name='first', config='/chips/first.yaml', base_chip='/base.yaml', projects=['A01']),
+             dict(name='second', config='/chips/second.yaml', base_chip='/base.yaml', projects=['B26']),
+             dict(name='third', config='/chips/third.yaml', base_chip='/base.yaml', projects=['D08'])]
+    config = {'chips': chips, 'commands': {'project_defs': [['defs', '{chip_config}']],
+                                         'staging_audit': [['audit', '{staging_report}']]}}
+    state = {'steps': {}, 'selected': ['A01/info.yaml'], 'staged_hashes': workflow.snapshot(staging)}
+    called = []
+    monkeypatch.setattr(workflow, 'commands', lambda config, phase, values, *args:
+                        called.append((phase, values.get('chip_config'))))
+    workflow.audit_staging(config, staging, tmp_path, state, {})
+    assert called == [('project_defs', '/chips/first.yaml'), ('project_defs', '/chips/second.yaml'),
+                      ('project_defs', '/chips/third.yaml'), ('staging_audit', None)]
+    # A stage invocation with no selections still covers all chip files.
+    state['selected'] = []
+    called.clear()
+    workflow.audit_staging(config, staging, tmp_path, state, {})
+    assert [value for phase, value in called if phase == 'project_defs'] == [chip['config'] for chip in chips]

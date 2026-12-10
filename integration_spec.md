@@ -3100,3 +3100,10 @@ rules still control execution; report absence alone does not launch DRC.
 Store the absolute input `gds_file` in project status, the shared cache and
 the standalone helper's `drc-status.json`. Existing decision records also
 retain the resolved input path.
+
+Pre-audit canonical DEF freshness checks cover every project/variant listed
+in every chip YAML referenced by the workflow, in configuration order. Do not
+filter this coverage by staging selections or affected-chip detection. The
+per-pair fingerprint still decides whether generation is necessary; checking
+all configured chips does not mean rebuilding up-to-date DEFs. This applies
+both during staging and during build's pre-audit checks.

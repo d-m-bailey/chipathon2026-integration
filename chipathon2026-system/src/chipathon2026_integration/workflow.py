@@ -239,13 +239,12 @@ def audit_staging(config: dict, staging: Path, run: Path, state: dict, values: d
         if legacy:
             defs_config['commands']['project_defs'] = legacy
     if defs_config['commands'].get('project_defs'):
-        selected = {name.split('/')[0] for name in state.get('selected', [])}
+        # DEF coverage is all configured chips, independently of staged selections.
+        # Each per-chip command checks its exact team/variant pairs for freshness.
         for chip in config['chips']:
-            if (selected.intersection(chip['projects']) or
-                    (not selected and any((staging / team).is_dir() for team in chip['projects']))):
-                commands(defs_config, 'project_defs',
-                         {**values, 'chip': chip['name'], 'chip_config': chip['config'],
-                          'base_chip': chip['base_chip']}, run, state)
+            commands(defs_config, 'project_defs',
+                     {**values, 'chip': chip['name'], 'chip_config': chip['config'],
+                      'base_chip': chip['base_chip']}, run, state)
     from .lvs import load_lvs_config, resolve_json_variables, normalize_repo_path, get_layout_file
     report = run / 'staging.report'
     lines = [f'Data root: {staging}']
