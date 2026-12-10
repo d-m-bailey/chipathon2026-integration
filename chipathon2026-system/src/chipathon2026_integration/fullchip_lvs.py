@@ -1633,6 +1633,35 @@ def _extraction_artifacts_complete(ext_dir: Path, top_layout: str) -> tuple[bool
     return True, "complete"
 
 
+def run_project_lvs(config: Path, lvs_root: Path, work_root: Path, log_root: Path,
+                    signoff_root: Path, pdk_root: Path, pdk: str, *,
+                    environment: dict[str, str] | None = None) -> int:
+    """Standalone participant LVS: native extraction/comparison, then diagnostics."""
+    effective = {'LVS_ROOT': str(lvs_root.resolve()), 'WORK_ROOT': str(work_root.resolve()),
+                 'LOG_ROOT': str(log_root.resolve()), 'SIGNOFF_ROOT': str(signoff_root.resolve()),
+                 'PDK_ROOT': str(pdk_root.resolve()), 'PDK': pdk}
+    if environment:
+        for key, value in effective.items():
+            if environment.get(key) != value:
+                raise ConfigError(f'project LVS environment disagrees for {key}')
+    env = {**os.environ, **(environment or {}), **effective}
+    for directory in (work_root, log_root, signoff_root):
+        directory.mkdir(parents=True, exist_ok=True)
+    preflight = subprocess.run([str(lvs_root / 'set_lvs_env.py'), '-c', str(config.resolve())],
+                               env=env, text=True, capture_output=True)
+    if preflight.stdout:
+        print(preflight.stdout, end='')
+    if preflight.stderr:
+        print(preflight.stderr, end='', file=sys.stderr)
+    if preflight.returncode:
+        return preflight.returncode
+    result = subprocess.run([str(lvs_root / 'run_full_lvs'), str(config.resolve())], env=env)
+    # Always collect extraction diagnostics after a completed LVS invocation,
+    # including when comparison failed. Do not rewrite the extracted netlist.
+    check = subprocess.run([str(lvs_root / 'check_extraction'), str((work_root / 'ext').resolve())], env=env)
+    return result.returncode or check.returncode
+
+
 def run_lvs(config: Path, lvs_root: Path, work_root: Path, log_root: Path, signoff_root: Path,
             pdk_root: Path, pdk: str, *, environment: dict[str, str] | None = None,
             skip_extraction: bool = False, force_extraction: bool = False) -> int:

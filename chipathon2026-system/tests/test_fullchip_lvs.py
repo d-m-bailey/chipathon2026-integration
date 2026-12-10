@@ -1100,3 +1100,28 @@ def test_lvs_setup_always_pulls_before_recording_revision(tmp_path, monkeypatch)
     assert calls[-1][-2:] == ['rev-parse', 'HEAD']
     module.ensure_lvs_root(root)
     assert sum('pull' in command for command in calls) == 2
+
+
+@pytest.mark.parametrize('lvs_status,check_status,expected', [(0, 0, 0), (1, 0, 1), (0, 3, 3), (2, 3, 2)])
+def test_project_lvs_native_order_without_netlist_repair(tmp_path, monkeypatch, lvs_status, check_status, expected):
+    from types import SimpleNamespace
+    from chipathon2026_integration import fullchip_lvs as module
+    root = tmp_path / 'tools'
+    config = tmp_path / 'project.json'
+    config.write_text('{}')
+    work = tmp_path / 'work'
+    (work / 'ext').mkdir(parents=True)
+    netlist = work / 'ext/project.layout.spice'
+    netlist.write_text('original extraction')
+    calls = []
+    def run(argv, **kwargs):
+        calls.append(argv)
+        code = lvs_status if Path(argv[0]).name == 'run_full_lvs' else check_status if Path(argv[0]).name == 'check_extraction' else 0
+        return SimpleNamespace(returncode=code, stdout='', stderr='')
+    monkeypatch.setattr(module.subprocess, 'run', run)
+    monkeypatch.setattr(module, '_repair_extracted_top_netlist', lambda *args: pytest.fail('project netlist must not be repaired'))
+    assert module.run_project_lvs(config, root, work, tmp_path / 'logs', tmp_path / 'signoff', tmp_path / 'pdks', 'gf180mcuD') == expected
+    assert calls == [[str(root / 'set_lvs_env.py'), '-c', str(config)],
+                     [str(root / 'run_full_lvs'), str(config)],
+                     [str(root / 'check_extraction'), str(work / 'ext')]]
+    assert netlist.read_text() == 'original extraction'

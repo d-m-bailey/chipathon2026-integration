@@ -1250,9 +1250,9 @@ def test_standalone_lvs_checker_uses_modified_project_config(tmp_path, monkeypat
         assert selected == config
         assert lvs_root == root
         assert pdk_root == pdk
-        assert kwargs['force_extraction'] is True
+        assert 'force_extraction' not in kwargs
         return 0
-    monkeypatch.setattr(workflow_check, 'run_lvs', run)
+    monkeypatch.setattr(workflow_check, 'run_project_lvs', run)
     assert workflow_check.main(['lvs', '--config', str(config), '--team', 'A01',
                                 '--output', str(tmp_path / 'checks/A01/lvs')]) == 0
     assert checked == [config]

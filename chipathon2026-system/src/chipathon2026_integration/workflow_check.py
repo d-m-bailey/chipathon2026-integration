@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 
 from .errors import IntegrationError
 from .fullchip import file_sha256
-from .fullchip_lvs import run_lvs, ensure_lvs_root, _runtime_layout_path
+from .fullchip_lvs import run_lvs, run_project_lvs, ensure_lvs_root, _runtime_layout_path
 from .paths import LVS_ROOT
 from .lvs import load_lvs_config, resolve_json_variables, resolve_project_data
 
@@ -78,10 +78,11 @@ def main(argv=None):
             env[key] = str(output / child)
         if args.check == 'lvs':
             ensure_lvs_root(Path(env['LVS_ROOT']))
-            return run_lvs(config, Path(env['LVS_ROOT']), Path(env['WORK_ROOT']),
+            runner = run_project_lvs if args.config is not None or args.team else run_lvs
+            options = {} if runner is run_project_lvs else {'force_extraction': True}
+            return runner(config, Path(env['LVS_ROOT']), Path(env['WORK_ROOT']),
                            Path(env['LOG_ROOT']), Path(env['SIGNOFF_ROOT']),
-                           Path(env['PDK_ROOT']), env['PDK'], environment=env,
-                           force_extraction=True)
+                           Path(env['PDK_ROOT']), env['PDK'], environment=env, **options)
         resolved = resolve_json_variables({**env, **load_lvs_config(config)},
                                           uprj_root=str((args.data_root / args.team).resolve())
                                           if args.data_root else None)

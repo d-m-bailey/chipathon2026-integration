@@ -3150,3 +3150,15 @@ audit/DRC/LVS pipelines even when no files were selected. Reuse eligible cached
 results normally. Explicitly quitting review still cancels validation. Check
 that staging did not change during interactive review before accepting the
 snapshot. Missing staging trees cannot be validated.
+
+Standalone project LVS executes, in order:
+`set_lvs_env.py -c <modified-project-config>`,
+`run_full_lvs <modified-project-config>`, and
+`check_extraction <project-work-root>/ext`.
+Let `run_full_lvs` perform its native extraction; do not invoke `run_extract`
+separately, pass `--noextract`, or repair/rewrite extracted project netlists.
+After successful environment setup, collect extraction diagnostics even when
+`run_full_lvs` returns failure. Preserve its nonzero exit status; otherwise
+use the extraction check's status. Full-chip LVS keeps its existing extraction,
+repair and comparison sequence. This supersedes the standalone forced-extraction
+and netlist-repair behavior described earlier.
