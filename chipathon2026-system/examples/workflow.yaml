@@ -42,8 +42,8 @@ commands:
        --pdk-root, '${PDK_ROOT}', --pdk, '${PDK}',
        --team, '{team}', --output, '{run_root}/checks/projects/{team}/drc']
   project_lvs:
-    - [chipathon-workflow-check, lvs, --manifest, '{run_root}/integrated/lvs/{chip}/{chip}_lvs_manifest.json',
-       --team, '{team}', --output, '{run_root}/checks/{chip}/{team}/lvs']
+    - [chipathon-workflow-check, lvs, --config, '{project_lvs_config}',
+       --team, '{team}', --output, '{run_root}/checks/projects/{team}/lvs']
   top_drc:
     - [chipathon-workflow-check, drc, --manifest, '{run_root}/integrated/lvs/{chip}/{chip}_lvs_manifest.json',
        --output, '{run_root}/checks/{chip}/top/drc']

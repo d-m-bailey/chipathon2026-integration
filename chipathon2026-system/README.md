@@ -717,8 +717,8 @@ local changes are not reset.
 
 Build tasks run in parallel with `jobs: 4` by default; override using
 `chipathon-workflow build ... --jobs 2` or `--jobs 1` for sequential execution.
-Integration, project checks, and top-level checks remain separate ordered
-phases. Each project/chip runs DRC then LVS. Logs remain per command; terminal
+Project audit/DRC/LVS checks run during staging before integration. Build
+runs integrations followed by top-level DRC/LVS. Each chip runs DRC then LVS. Logs remain per command; terminal
 output from concurrent commands can interleave. The example gives chips
 separate LVS output directories. Existing commands sharing an LVS output root
 are serialized to avoid overwriting shared generated configs. Git updates to
@@ -737,8 +737,8 @@ directories and combined in `staging-audit.csv`. Unchanged pass/fail results
 are reused in the same run; changes to inputs/check tooling invalidate them.
 Use `--force-checks` to retry unchanged failures, for example after fixing an
 external dependency. The example's `project_drc` now reads `staging_root`
-directly, so it needs no integrated manifest. Project LVS and top-level checks
-remain in build; project DRC is no longer repeated after integration.
+directly, so it needs no integrated manifest. Project LVS now follows DRC on the same staging worker; only top-level checks
+remain in build. Project DRC and LVS are not repeated after integration.
 
 Project DRC defaults to `--decks all,-cup,-density,-dummy`, excluding density
 and dummy COMP/metal/poly2 checks. Top-level DRC keeps `all,-cup`, including
@@ -817,3 +817,15 @@ uses `download-audit.report` (`{download_audit_report}` in command templates),
 leaving the complete owner-facing download report untouched. Staged audits
 exclude unrelated projects/directories. DEF freshness checks still cover all
 and only the exact team/variant pairs in the configured chip files.
+
+Each staging worker now runs audit → DRC → standalone LVS for its project.
+LVS uses `{project_lvs_config}`, the modified staged config in
+`<run>/staged-project-configs/<TEAM>/lvs_config.json`, without an integrated
+manifest. Audit failure blocks subsequent checks; DRC failure does not prevent
+collecting LVS results. Live rows show `lvs checking`; status files retain
+`lvs`, `lvs_config`, errors and logs. Unchanged LVS inputs reuse saved results.
+
+The example's `project_lvs` command now uses `--config '{project_lvs_config}'`.
+Older built-in commands using `--manifest` are adapted automatically during
+staging. Project LVS is removed from post-integration build tasks; top-level
+DRC and LVS remain there.

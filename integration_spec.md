@@ -3126,3 +3126,20 @@ retain the complete owner-facing download report in repository-list order.
 Do not audit unrelated staged directories. DEF generation remains restricted
 to the exact project/variant pairs in all configured chip YAMLs. Download may
 still acquire all repo-list projects and prepare their standalone configs.
+
+After a project's staging audit passes, the same project worker runs DRC then
+standalone LVS using its modified
+`staged-project-configs/<TEAM>/lvs_config.json`. Do not wait for integration or
+use integrated wrapper/namespaced configurations for this standalone check.
+Run LVS even when DRC reports violations or an execution error; audit failure
+blocks both. Parallelism remains bounded by `jobs` project workers.
+
+Expose `lvs checking` in active worker rows and persist per-project `lvs`
+pass/fail, configuration path, fingerprints, errors and logs. Final status may
+include both DRC and LVS failures. Reuse LVS results only when project files,
+modified configuration, checker/tool inputs and saved logs are unchanged, or
+rerun with `--force-checks`. Provide `chipathon-workflow-check lvs --config`
+for standalone configurations, with independent extraction/output directories.
+Project LVS is no longer repeated after integration; build retains integrated
+top-level DRC/LVS. This supersedes the earlier post-integration project LVS
+ordering.

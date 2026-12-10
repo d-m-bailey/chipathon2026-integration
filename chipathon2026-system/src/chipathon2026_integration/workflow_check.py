@@ -11,6 +11,7 @@ import xml.etree.ElementTree as ET
 from .errors import IntegrationError
 from .fullchip import file_sha256
 from .fullchip_lvs import run_lvs, ensure_lvs_root, _runtime_layout_path
+from .paths import LVS_ROOT
 from .lvs import load_lvs_config, resolve_json_variables, resolve_project_data
 
 
@@ -23,6 +24,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('check', choices=['drc', 'lvs'])
     parser.add_argument('--manifest', type=Path)
+    parser.add_argument('--config', type=Path, help='standalone modified project LVS config')
+    parser.add_argument('--lvs-root', type=Path)
     parser.add_argument('--data-root', type=Path)
     parser.add_argument('--pdk-root', type=Path)
     parser.add_argument('--pdk')
@@ -33,7 +36,15 @@ def main(argv=None):
     args = parser.parse_args(argv)
     layout = None
     try:
-        if args.data_root is not None:
+        if args.config is not None:
+            if args.check != 'lvs':
+                raise ValueError('--config is for standalone LVS')
+            standalone = load_lvs_config(args.config)
+            manifest = {'hashes': {str(args.config): file_sha256(args.config)},
+                        'environment': {'LVS_ROOT': str((args.lvs_root or Path(standalone.get('LVS_ROOT', LVS_ROOT))).resolve()),
+                                        'PDK_ROOT': str(Path(args.pdk_root or standalone.get('PDK_ROOT', os.environ.get('PDK_ROOT', '/foss/pdks'))).resolve()),
+                                        'PDK': args.pdk or standalone.get('PDK', os.environ.get('PDK', 'gf180mcuD'))}}
+        elif args.data_root is not None:
             if args.check != 'drc' or not args.team or not args.pdk_root or not args.pdk:
                 raise ValueError('Staged DRC requires --team, --pdk-root and --pdk')
             _, project_config, project_layout = resolve_project_data(args.data_root.resolve(), args.team)
@@ -43,12 +54,14 @@ def main(argv=None):
         elif args.manifest is not None:
             manifest = json.loads(args.manifest.read_text())
         else:
-            raise ValueError('--manifest or --data-root is required')
+            raise ValueError('--manifest, --config, or --data-root is required')
         for name, digest in manifest['hashes'].items():
             if file_sha256(Path(name)) != digest:
                 raise ValueError(f'Integration input changed: {name}')
         env = manifest['environment'].copy()
-        if args.data_root is not None:
+        if args.config is not None:
+            config = args.config.resolve()
+        elif args.data_root is not None:
             config = project_config
         elif args.team:
             matches = [Path(p) for p in manifest['project_configs']

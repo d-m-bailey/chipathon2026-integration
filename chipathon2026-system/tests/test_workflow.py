@@ -12,7 +12,7 @@ def setup(tmp_path):
     (tmp_path / 'data/A01/info.yaml').write_text('new')
     script = tmp_path / 'record.py'
     script.write_text('import sys\nfrom pathlib import Path\np=Path("order")\np.open("a").write(sys.argv[1]+"\\n")\n')
-    phases = ['download', 'audit', 'audit', 'project_drc', 'integrate', 'project_lvs', 'top_drc', 'top_lvs']
+    phases = ['download', 'audit', 'audit', 'project_drc', 'project_lvs', 'integrate', 'top_drc', 'top_lvs']
     examples = Path(__file__).resolve().parents[1] / 'examples'
     (tmp_path / 'base_chip.yaml').write_bytes((examples / 'base_chip.yaml').read_bytes())
     (tmp_path / 'chip.yaml').write_text(yaml.safe_dump(dict(
@@ -38,7 +38,7 @@ def test_order_and_resume(tmp_path):
     assert invoke('build') == 0
     assert invoke('build') == 0
     assert (tmp_path / 'order').read_text().splitlines() == [
-        'download', 'audit', 'audit', 'project_drc', 'integrate', 'project_lvs', 'top_drc', 'top_lvs']
+        'download', 'audit', 'audit', 'project_drc', 'project_lvs', 'integrate', 'top_drc', 'top_lvs']
 
 
 def test_review_hash_guard(tmp_path):
@@ -57,7 +57,7 @@ def test_staged_hash_guard(tmp_path):
     assert invoke('stage') == 0
     (tmp_path / 'integration-data/A01/info.yaml').write_text('modified')
     assert invoke('build') == 1
-    assert (tmp_path / 'order').read_text().splitlines() == ['download', 'audit', 'audit', 'project_drc']
+    assert (tmp_path / 'order').read_text().splitlines() == ['download', 'audit', 'audit', 'project_drc', 'project_lvs']
 
 
 def test_failure_stops_top_checks(tmp_path):
@@ -68,7 +68,7 @@ def test_failure_stops_top_checks(tmp_path):
     config.write_text(yaml.safe_dump(value))
     assert invoke('prepare') == 0
     (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml']}))
-    assert invoke('stage') == 0
+    assert invoke('stage') == 1
     assert invoke('build') == 1
     assert 'top_drc' not in (tmp_path / 'order').read_text()
     state = json.loads((run / 'state.json').read_text())
@@ -1234,3 +1234,72 @@ def test_staging_audit_excludes_projects_outside_chip_yamls(tmp_path, monkeypatc
     monkeypatch.setattr(workflow, 'commands', lambda *args: None)
     workflow.audit_staging(config, staging, tmp_path, state, {})
     assert [record.team for record in parse_download_report(tmp_path / 'staging.report')] == ['A01']
+
+
+def test_standalone_lvs_checker_uses_modified_project_config(tmp_path, monkeypatch):
+    from chipathon2026_integration import workflow_check
+    config = tmp_path / 'staged-project-configs/A01/lvs_config.json'
+    config.parent.mkdir(parents=True)
+    root, pdk = tmp_path / 'tools', tmp_path / 'pdks'
+    config.write_text(json.dumps({'LVS_ROOT': str(root), 'PDK_ROOT': str(pdk), 'PDK': 'gf180mcuD',
+                                 'TOP_LAYOUT': 'original_top', 'TOP_SOURCE': 'original_source'}))
+    ensured, checked = [], []
+    monkeypatch.setattr(workflow_check, 'ensure_lvs_root', lambda path: ensured.append(path))
+    def run(selected, lvs_root, work, logs, signoff, pdk_root, process, **kwargs):
+        checked.append(selected)
+        assert selected == config
+        assert lvs_root == root
+        assert pdk_root == pdk
+        assert kwargs['force_extraction'] is True
+        return 0
+    monkeypatch.setattr(workflow_check, 'run_lvs', run)
+    assert workflow_check.main(['lvs', '--config', str(config), '--team', 'A01',
+                                '--output', str(tmp_path / 'checks/A01/lvs')]) == 0
+    assert checked == [config]
+    assert ensured == [root]
+
+
+def test_stage_audit_drc_lvs_stay_on_same_worker_and_cache_lvs_inputs(tmp_path, monkeypatch):
+    import threading
+    from chipathon2026_integration.staging_checks import validate_projects
+    from chipathon2026_integration import workflow
+    staging = tmp_path / 'staging'
+    lines = [f'Data root: {staging}']
+    for team in ['A01', 'B02']:
+        (staging / team).mkdir(parents=True)
+        (staging / team / 'info.yaml').write_text('metadata')
+        modified = tmp_path / 'staged-project-configs' / team
+        modified.mkdir(parents=True)
+        (modified / 'lvs_config.json').write_text('modified config')
+        lines.extend([f'{team}: staged', '  GDS saved: core.gds'])
+    report = tmp_path / 'staging.report'
+    report.write_text('\n'.join(lines) + '\n')
+    config = {'chips': [], '_jobs': 2, 'commands': {'staging_audit': [['audit']],
+        'project_drc': [['drc']], 'project_lvs': [['lvs', '--config', '{project_lvs_config}']]}}
+    calls = []
+    barrier = threading.Barrier(2)
+    def commands(config, phase, values, run, state):
+        team = values['team']
+        calls.append((team, phase, threading.get_ident()))
+        if phase == 'staging_audit':
+            barrier.wait(timeout=5)
+        if phase == 'project_lvs':
+            assert Path(values['project_lvs_config']).read_text() == 'modified config'
+    monkeypatch.setattr(workflow, 'commands', commands)
+    state = {'steps': {}}
+    validate_projects(config, staging, tmp_path, state, {}, report)
+    for team in ['A01', 'B02']:
+        own = [entry for entry in calls if entry[0] == team]
+        assert [entry[1] for entry in own] == ['staging_audit', 'project_drc', 'project_lvs']
+        assert len({entry[2] for entry in own}) == 1
+        assert state['project_checks'][team]['lvs'] == 'pass'
+    assert len({entry[2] for entry in calls}) == 2
+    count = len(calls)
+    validate_projects(config, staging, tmp_path, state, {}, report)
+    assert len(calls) == count
+    assert state['project_checks']['A01']['lvs_reused'] is True
+    (tmp_path / 'staged-project-configs/A01/lvs_config.json').write_text('updated config')
+    monkeypatch.setattr(workflow, 'commands', lambda config, phase, values, *args:
+                        calls.append((values['team'], phase, threading.get_ident())))
+    validate_projects(config, staging, tmp_path, state, {}, report)
+    assert [entry[:2] for entry in calls[count:]] == [('A01', 'project_lvs')]

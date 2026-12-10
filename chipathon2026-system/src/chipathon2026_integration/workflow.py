@@ -668,10 +668,6 @@ def execute(args) -> None:
                             lock.release()
                 return run_task
             parallel_tasks([task(chip, ['integrate']) for chip in affected], jobs)
-            # Wait for every project check before starting any top-level checks.
-            parallel_tasks([task(chip, ['project_lvs'], team)
-                            for chip in affected
-                            for team in sorted(teams.intersection(chip['projects']))], jobs)
             parallel_tasks([task(chip, ['top_drc', 'top_lvs']) for chip in affected], jobs)
             if snapshot(staging) != state['staged_hashes']:
                 raise ValueError('A command modified staged inputs; results cannot be accepted')

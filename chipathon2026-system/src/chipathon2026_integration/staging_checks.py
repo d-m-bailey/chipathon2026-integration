@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 from pathlib import Path
 import sys
 import threading
@@ -65,7 +66,7 @@ class Display:
                     self.workers[worker] = len(self.workers)
                 slot = self.workers[worker]
                 distance = self.slots - slot
-                line = '' if status in ('passed', 'audit error', 'drc error', 'drc fail') else f'{team} [{status}]'
+                line = f'{team} [{status}]' if status in ('auditing', 'drc checking', 'lvs checking') else ''
                 # Each pool worker owns one reusable row; clear it before writing.
                 sys.stdout.write(f'\033[{distance}F\033[2K' + line[:self.width]
                                  + f'\033[{distance}E')
@@ -110,7 +111,7 @@ def validate_projects(config, staging, run, state, values, report):
     for path in ([*pdk.rglob('*.lef'), *pdk.rglob('*.lyp'), *pdk.rglob('*.drc'), *pdk.rglob('*.rb')] if pdk and pdk.is_dir() else []):
         pdk_files[str(path)] = hashlib.sha256(path.read_bytes()).hexdigest()
     tools = {}
-    for command in config['commands']['staging_audit'] + config['commands']['project_drc']:
+    for command in config['commands']['staging_audit'] + config['commands']['project_drc'] + config['commands'].get('project_lvs', []):
         executable = shutil.which(command[0])
         if executable and Path(executable).is_file():
             tools[executable] = hashlib.sha256(Path(executable).read_bytes()).hexdigest()
@@ -131,7 +132,8 @@ def validate_projects(config, staging, run, state, values, report):
             f'  {key}: {value}\n' for key, value in record.fields.items() if key != 'project_root'))
         chip = next((chip for chip in config['chips'] if team in chip['projects']), None)
         local = {**values, 'team': team, 'chip': chip['name'] if chip else team,
-                 'staging_report': str(project_report)}
+                 'staging_report': str(project_report),
+                 'project_lvs_config': str(run / 'staged-project-configs' / team / 'lvs_config.json')}
         audit_commands = []
         for template in config['commands']['staging_audit']:
             command = list(template)
@@ -153,6 +155,14 @@ def validate_projects(config, staging, run, state, values, report):
                 command += ['--pdk-root', os.environ.get('PDK_ROOT', str(pdk.parent) if pdk else '/foss/pdks'),
                             '--pdk', os.environ.get('PDK', pdk.name if pdk else 'gf180mcuD')]
             drc_commands.append(command)
+        lvs_commands = []
+        for template in config['commands'].get('project_lvs', []):
+            command = list(template)
+            if '--manifest' in command and any(Path(arg).name == 'chipathon-workflow-check' for arg in command):
+                index = command.index('--manifest')
+                command[index:index + 2] = ['--config', '{project_lvs_config}']
+            lvs_commands.append(command)
+        lvs_file = Path(local['project_lvs_config'])
         fingerprints = {}
         project_files = snapshot(staging / team)
         gds_sha256 = None
@@ -172,6 +182,22 @@ def validate_projects(config, staging, run, state, values, report):
                        'commands': templates, 'pdk': pdk_files, 'code': phase_code, 'tools': tools}
             fingerprints[phase] = (gds_sha256 if phase == 'drc' else
                                    hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest())
+        if lvs_commands:
+            tool_revision = None
+            try:
+                modified_config = json.loads(lvs_file.read_text())
+                tool_root = Path(modified_config.get('LVS_ROOT', ''))
+                if modified_config.get('LVS_ROOT') and (tool_root / '.git').exists():
+                    tool_revision = subprocess.run(['git', '-C', str(tool_root), 'rev-parse', 'HEAD'],
+                                                   check=True, capture_output=True, text=True).stdout.strip()
+            except (OSError, ValueError, subprocess.CalledProcessError):
+                pass
+            lvs_payload = {'files': project_files, 'commands': lvs_commands, 'tools': tools,
+                           'config': hashlib.sha256(lvs_file.read_bytes()).hexdigest() if lvs_file.exists() else None,
+                           'checker': code.get('workflow_check.py'), 'tool_revision': tool_revision,
+                           'generated_inputs': state.get('staged-project-configs', {}).get('projects', {}).get(team),
+                           'runner': hashlib.sha256(Path(__file__).with_name('fullchip_lvs.py').read_bytes()).hexdigest()}
+            fingerprints['lvs'] = hashlib.sha256(json.dumps(lvs_payload, sort_keys=True).encode()).hexdigest()
         previous = cache.get(team, {})
         shared_root = staging.parent / '.chipathon-drc-cache' / hashlib.sha256(str(staging.resolve()).encode()).hexdigest()
         shared_path = shared_root / f'{team}.json'
@@ -212,7 +238,7 @@ def validate_projects(config, staging, run, state, values, report):
                     'gds_path': str(gds_path.resolve()) if gds_sha256 is not None else None,
                     'current_sha256': gds_sha256, 'cached_sha256': drc_cache.get('gds_sha256'),
                     'cache_source': source, 'forced': forced}
-        result = {'audit': None, 'drc': None, 'fingerprints': fingerprints,
+        result = {'audit': None, 'drc': None, 'lvs': None, 'lvs_config': str(lvs_file), 'fingerprints': fingerprints,
                   'status': 'auditing', 'report': str(directory / 'audit.csv'), 'artifacts': {},
                   'drc_cache': drc_cache, 'drc_decision': decision,
                   'gds_file': selected_gds}
@@ -245,9 +271,13 @@ def validate_projects(config, staging, run, state, values, report):
             if (phase != 'drc' and not config.get('_force_checks') and artifacts_intact and previous.get('fingerprints', {}).get(phase) == fingerprints[phase]
                     and previous.get(phase) in ('pass', 'fail')):
                 result[phase] = previous[phase]
+                if previous.get(f'{phase}_error'):
+                    result[f'{phase}_error'] = previous[f'{phase}_error']
+                if phase == 'lvs':
+                    result['lvs_reused'] = True
                 result['artifacts'][phase] = previous_artifacts
                 return previous[phase] == 'pass'
-            phase_name = 'staging_audit' if phase == 'audit' else 'project_drc'
+            phase_name = 'staging_audit' if phase == 'audit' else 'project_lvs' if phase == 'lvs' else 'project_drc'
             with STATE_LOCK:
                 for key in list(state['steps']):
                     if key.startswith(f'{phase_name}-{local["chip"]}-{team}-'):
@@ -318,10 +348,28 @@ def validate_projects(config, staging, run, state, values, report):
         passed = result['drc'] == 'pass'
         shared_root.mkdir(parents=True, exist_ok=True)
         save(shared_path, result['drc_cache'])
-        result['status'] = 'passed' if passed else 'drc fail' if result['drc'] == 'fail' else 'drc error'
+        failures = [] if passed else ['drc fail' if result['drc'] == 'fail' else 'drc error']
+        persist()
+        if lvs_commands:
+            lvs_cached = (not config.get('_force_checks')
+                          and previous.get('fingerprints', {}).get('lvs') == fingerprints['lvs']
+                          and previous.get('lvs') in ('pass', 'fail')
+                          and all(Path(path).is_file() and hashlib.sha256(Path(path).read_bytes()).hexdigest() == digest
+                                  for path, digest in previous.get('artifacts', {}).get('lvs', {}).items()))
+            if not lvs_cached:
+                result['status'] = 'lvs checking'
+                display.update(team, 'lvs checking')
+                persist()
+            if not execute('lvs', lvs_commands):
+                failures.append('lvs fail')
+            with STATE_LOCK:
+                result['artifacts']['lvs'] = {**result['artifacts'].get('lvs', {}), **{entry['log']: hashlib.sha256(Path(entry['log']).read_bytes()).hexdigest()
+                    for key, entry in state['steps'].items()
+                    if key.startswith(f'project_lvs-{local["chip"]}-{team}-') and Path(entry.get('log', '')).is_file()}}
+        result['status'] = '; '.join(failures) if failures else 'passed'
         persist()
         display.update(team, result['status'])
-        return passed
+        return not failures
 
     try:
         with ThreadPoolExecutor(max_workers=jobs) as executor:
