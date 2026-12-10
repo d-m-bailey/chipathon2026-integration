@@ -1050,11 +1050,11 @@ def _normalize_legacy_lvs_devices(text: str) -> tuple[str, dict[str, Any]]:
         re.IGNORECASE,
     )
     capacitor = re.compile(
-        r"^(\s*)(C\S*)\s+(\S+)\s+(\S+)\s+(cap_nmos_03v3_b)\s+(.+?)(\s*)$",
+        r"^(\s*)(C\S*)\s+(\S+)\s+(\S+)\s+(cap_nmos_03v3_b)(?:\s+(.+?))?(\s*)$",
         re.IGNORECASE,
     )
     mim_capacitor = re.compile(
-        r"^(\s*)(C\S*)\s+(\S+)\s+(\S+)\s+(cap_mim_2f0fF)\s+(.+?)(\s*)$",
+        r"^(\s*)(C\S*)\s+(\S+)\s+(\S+)\s+(cap_mim_2f0fF)(?:\s+(.+?))?(\s*)$",
         re.IGNORECASE,
     )
     mosfet = re.compile(r"^(\s*)(M\S*)(\s+.*)$", re.IGNORECASE)
@@ -1090,46 +1090,40 @@ def _normalize_legacy_lvs_devices(text: str) -> tuple[str, dict[str, Any]]:
                 resistor_subckts.append(subckt_name)
         match = capacitor.match(body)
         if match:
-            parameters = match.group(6)
-            has_width = re.search(r"(?i)(?<![\w])W\s*=", parameters)
-            has_length = re.search(r"(?i)(?<![\w])L\s*=", parameters)
-            if has_width and has_length:
-                parameters = re.sub(
-                    r"(?i)(?<![\w])W(?=\s*=)", "c_width", parameters
-                )
-                parameters = re.sub(
-                    r"(?i)(?<![\w])L(?=\s*=)", "c_length", parameters
-                )
-                body = (
-                    f"{match.group(1)}X{match.group(2)} {match.group(3)} "
-                    f"{match.group(4)} {match.group(5)} "
-                    f"{parameters}{match.group(7)}"
-                )
-                capacitor_changes += 1
-                subckt_name = target_name or "<top-level>"
-                if subckt_name not in capacitor_subckts:
-                    capacitor_subckts.append(subckt_name)
+            parameters = match.group(6) or ""
+            parameters = re.sub(
+                r"(?i)(?<![\w])W(?=\s*=)", "c_width", parameters
+            )
+            parameters = re.sub(
+                r"(?i)(?<![\w])L(?=\s*=)", "c_length", parameters
+            )
+            body = (
+                f"{match.group(1)}X{match.group(2)} {match.group(3)} "
+                f"{match.group(4)} {match.group(5)}"
+                f"{' ' + parameters if parameters else ''}{match.group(7)}"
+            )
+            capacitor_changes += 1
+            subckt_name = target_name or "<top-level>"
+            if subckt_name not in capacitor_subckts:
+                capacitor_subckts.append(subckt_name)
         match = mim_capacitor.match(body)
         if match:
-            parameters = match.group(6)
-            has_width = re.search(r"(?i)(?<![\w])W\s*=", parameters)
-            has_length = re.search(r"(?i)(?<![\w])L\s*=", parameters)
-            if has_width and has_length:
-                parameters = re.sub(
-                    r"(?i)(?<![\w])W(?=\s*=)", "c_width", parameters
-                )
-                parameters = re.sub(
-                    r"(?i)(?<![\w])L(?=\s*=)", "c_length", parameters
-                )
-                body = (
-                    f"{match.group(1)}X{match.group(2)} {match.group(3)} "
-                    f"{match.group(4)} {match.group(5)} "
-                    f"{parameters}{match.group(7)}"
-                )
-                mim_capacitor_changes += 1
-                subckt_name = target_name or "<top-level>"
-                if subckt_name not in mim_capacitor_subckts:
-                    mim_capacitor_subckts.append(subckt_name)
+            parameters = match.group(6) or ""
+            parameters = re.sub(
+                r"(?i)(?<![\w])W(?=\s*=)", "c_width", parameters
+            )
+            parameters = re.sub(
+                r"(?i)(?<![\w])L(?=\s*=)", "c_length", parameters
+            )
+            body = (
+                f"{match.group(1)}X{match.group(2)} {match.group(3)} "
+                f"{match.group(4)} {match.group(5)}"
+                f"{' ' + parameters if parameters else ''}{match.group(7)}"
+            )
+            mim_capacitor_changes += 1
+            subckt_name = target_name or "<top-level>"
+            if subckt_name not in mim_capacitor_subckts:
+                mim_capacitor_subckts.append(subckt_name)
         match = mosfet.match(body)
         if match:
             body = f"{match.group(1)}X{match.group(2)}{match.group(3)}"

@@ -1125,3 +1125,28 @@ def test_project_lvs_native_order_without_netlist_repair(tmp_path, monkeypatch, 
                      [str(root / 'run_full_lvs'), str(config)],
                      [str(root / 'check_extraction'), str(work / 'ext')]]
     assert netlist.read_text() == 'original extraction'
+
+
+@pytest.mark.parametrize('model', ['cap_nmos_03v3_b', 'cap_mim_2f0fF'])
+@pytest.mark.parametrize('parameters,expected', [
+    ('c_width=2u c_length=3u m=4', 'c_width=2u c_length=3u m=4'),
+    ('W=2u c_length=3u', 'c_width=2u c_length=3u'),
+    ('c_width=2u L=3u', 'c_width=2u c_length=3u'),
+    ('m=2', 'm=2'), ('', ''),
+])
+def test_capacitor_prefix_conversion_does_not_require_legacy_dimensions(model, parameters, expected):
+    source = f'C1 a b {model}' + (f' {parameters}' if parameters else '') + '\n'
+    normalized, updates = _normalize_legacy_lvs_devices(source)
+    assert normalized == f'XC1 a b {model}' + (f' {expected}' if expected else '') + '\n'
+    assert updates[model]['instances_changed'] == 1
+    again, updates = _normalize_legacy_lvs_devices(normalized)
+    assert again == normalized
+    assert updates[model]['instances_changed'] == 0
+
+
+def test_resistor_with_correct_parameters_gets_x_prefix_and_retains_parameters():
+    source = 'R1 a b BULK ppolyf_u r_width=2u r_length=3u m=4\n'
+    normalized, updates = _normalize_legacy_lvs_devices(source)
+    assert normalized == 'X' + source
+    assert updates['ppolyf_u']['instances_changed'] == 1
+    assert _normalize_legacy_lvs_devices(normalized)[0] == normalized

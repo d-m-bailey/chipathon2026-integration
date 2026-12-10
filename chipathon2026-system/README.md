@@ -840,3 +840,10 @@ Standalone project LVS now uses the native tools in this order:
 `check_extraction <work>/ext`. It performs no separate extraction invocation
 or extracted-netlist repair. Extraction diagnostics still run after an LVS
 comparison failure. Full-chip LVS behavior is unchanged.
+
+SPICE R/C normalization matches the supported model and leading instance
+character, independently of parameter spelling. `R`/`ppolyf_u` and
+`C`/`cap_nmos_03v3_b` or `cap_mim_2f0fF` receive an `X` prefix even when
+width/length parameters are already correct. Legacy W/L names are renamed
+independently as needed; correct names and already X-prefixed instances remain
+unchanged. Participant sources are preserved; generated copies carry changes.

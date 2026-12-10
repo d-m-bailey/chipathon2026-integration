@@ -2140,15 +2140,17 @@ replacement count in the chip LVS manifest. Print one progress message for each
 updated subcircuit, including its source and generated file paths.
 
 Also normalize old-format `cap_nmos_03v3_b` instances in every SPICE
-subcircuit. When an instance name starts with `C` and the instance has both `W`
-and `L` parameters, prefix its instance name with `X`, rename `W` to `c_width`,
-and rename `L` to `c_length`. Preserve both terminals and every other parameter.
+subcircuit. Match the `cap_nmos_03v3_b` model and a leading `C` instance
+name, then prefix its name with `X` regardless of which parameters are present.
+Rename `W` to `c_width` and `L` to `c_length` when present; preserve already
+correct parameter names. Preserve both terminals and every other parameter.
 Use the same generated-copy, manifest, and progress-message behavior as the
 secondary-ESD normalization.
 
 Apply the same capacitor conversion to old-format `cap_mim_2f0fF` instances:
-when a `C` instance has both `W` and `L`, prefix its name with `X` and rename
-those parameters to `c_width` and `c_length`. Preserve all other parameters,
+match its model and leading `C`, prefix its name with `X`, and rename legacy
+`W`/`L` parameters to `c_width`/`c_length` independently when present. Already
+correct parameters or absent dimensions must not prevent conversion. Preserve all other parameters,
 including multiplicity. Also prefix every SPICE device-instance name whose
 first non-whitespace character is `M` with `X`, preserving the rest of the
 line. Do not treat comments or directives such as `.model` as instances. Use
