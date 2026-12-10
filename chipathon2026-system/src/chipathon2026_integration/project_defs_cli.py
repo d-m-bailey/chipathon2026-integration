@@ -11,7 +11,6 @@ from pathlib import Path
 from .errors import IntegrationError
 from .fullchip import load_chip_request
 from .lvs import resolve_project_data
-from .block_data import BLOCK_DATA_PATH
 
 
 SYSTEM_ROOT = Path(__file__).resolve().parents[2]
@@ -64,12 +63,14 @@ def build_command(args: argparse.Namespace, teams: list[str]) -> list[str]:
 def input_fingerprint(args, chip, project) -> dict:
     info, lvs, gds = resolve_project_data(args.data_root, project.team)
     tech = args.tech_pdk or args.pdk_root / args.pdk
-    paths = [info, lvs, gds, args.template, chip.base_chip.path,
-             Path(os.environ.get('CHIPATHON_BLOCK_DATA', str(BLOCK_DATA_PATH))),
-             SYSTEM_ROOT / 'Makefile.padframe', args.padring]
+    paths = [info, lvs, gds, args.template, SYSTEM_ROOT / 'Makefile.padframe', args.padring]
     paths.extend(sorted(tech.rglob('*.lef')))
     paths.extend(sorted(tech.rglob('*.lyp')))
-    paths.extend(sorted((SYSTEM_ROOT / 'src/chipathon2026_integration').glob('*.py')))
+    # Only modules involved in canonical DEF/interface generation.
+    generator_modules = ('cli.py', 'virtual_def.py', 'lef.py', 'defparse.py',
+                         'padring_cfg.py', 'padring_runner.py', 'info.py',
+                         'constants.py', 'block_data.py')
+    paths.extend(SYSTEM_ROOT / 'src/chipathon2026_integration' / name for name in generator_modules)
     paths.append(SYSTEM_ROOT / 'scripts/measure_project_gds.py')
     return {'files': {str(path.resolve()): hashlib.sha256(path.read_bytes()).hexdigest()
                       for path in paths if path.is_file()},
@@ -80,6 +81,35 @@ def input_fingerprint(args, chip, project) -> dict:
 
 def output_hashes(paths):
     return {str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in paths}
+
+
+def rebuild_reasons(previous, fingerprint, outputs):
+    if not previous:
+        return ['no valid build fingerprint']
+    old_inputs = previous.get('inputs', {})
+    reasons = []
+    for key, value in fingerprint.items():
+        if key == 'files':
+            # Old stamps contain broad repo/base/table dependencies. Compare
+            # only dependencies still relevant to this selected team/variant.
+            old_files = old_inputs.get('files', {})
+            reasons.extend(f'input changed: {path}' for path, digest in value.items()
+                           if old_files.get(path) != digest)
+        elif old_inputs.get(key) != value:
+            reasons.append(f'{key} changed')
+    old_outputs = previous.get('outputs', {})
+    for path in outputs:
+        if not path.is_file():
+            reasons.append(f'missing output: {path}')
+        elif old_outputs.get(str(path)) != hashlib.sha256(path.read_bytes()).hexdigest():
+            reasons.append(f'output changed: {path}')
+    return reasons
+
+
+def write_stamp(stamp, fingerprint, outputs):
+    temporary = stamp.with_suffix('.tmp')
+    temporary.write_text(json.dumps({'inputs': fingerprint, 'outputs': output_hashes(outputs)}, indent=2) + '\n')
+    temporary.replace(stamp)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -99,21 +129,22 @@ def main(argv: list[str] | None = None) -> int:
                     previous = json.loads(stamp.read_text())
                 except ValueError:
                     pass
-            if (previous and all(path.is_file() for path in outputs)
-                    and previous.get('inputs') == fingerprint
-                    and previous.get('outputs') == output_hashes(outputs)):
+            reasons = rebuild_reasons(previous, fingerprint, outputs)
+            if not reasons:
+                if previous.get('inputs') != fingerprint:
+                    write_stamp(stamp, fingerprint, outputs)
                 print(f'Project DEF up to date: {pair}')
                 continue
             print(f'Generating project DEF: {pair}', flush=True)
+            for reason in reasons:
+                print(f'  Reason: {reason}', flush=True)
             stamp.unlink(missing_ok=True)
             subprocess.run(build_command(args, [pair]), text=True, check=True)
             if not all(path.is_file() for path in outputs):
                 raise IntegrationError(f'Project DEF generation did not produce the DEF/interface pair: {pair}')
             # A newly built padring executable can change the input fingerprint.
             fingerprint = input_fingerprint(args, chip, project)
-            temporary = stamp.with_suffix('.tmp')
-            temporary.write_text(json.dumps({'inputs': fingerprint, 'outputs': output_hashes(outputs)}, indent=2) + '\n')
-            temporary.replace(stamp)
+            write_stamp(stamp, fingerprint, outputs)
         print(f'Project DEFs ready under {args.output_dir}')
         return 0
     except (IntegrationError, OSError, subprocess.CalledProcessError) as exc:

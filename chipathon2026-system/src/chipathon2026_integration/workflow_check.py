@@ -14,6 +14,11 @@ from .fullchip_lvs import run_lvs, ensure_lvs_root, _runtime_layout_path
 from .lvs import load_lvs_config, resolve_json_variables, resolve_project_data
 
 
+def write_drc_status(output, outcome, **details):
+    output.mkdir(parents=True, exist_ok=True)
+    (output / 'drc-status.json').write_text(json.dumps({'outcome': outcome, **details}, indent=2) + '\n')
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('check', choices=['drc', 'lvs'])
@@ -79,13 +84,21 @@ def main(argv=None):
                    '-rd', f'topcell={top}', '-rd', f'decks={decks}', '-rd', f'report={report}']
         status = subprocess.run(command, env={**os.environ, **env, 'QT_QPA_PLATFORM': 'offscreen'}).returncode
         if status:
-            return status
+            write_drc_status(output, 'execution_error', returncode=status)
+            return 2
         tree = ET.parse(report)
         count = len(tree.findall('.//items/item'))
+        write_drc_status(output, 'violations' if count else 'passed', violations=count, report=str(report))
         print(f'DRC violations: {count}; report: {report}')
         return 1 if count else 0
     except (IntegrationError, OSError, ValueError, KeyError, ET.ParseError, subprocess.CalledProcessError) as exc:
         print(f'ERROR: {exc}', file=sys.stderr)
+        if args.check == 'drc':
+            try:
+                write_drc_status(args.output.resolve(), 'execution_error', error=str(exc))
+            except OSError:
+                pass
+            return 2
         return 1
 
 

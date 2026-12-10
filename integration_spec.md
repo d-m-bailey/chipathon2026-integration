@@ -3058,3 +3058,31 @@ sibling `.chipathon-drc-cache/<staging-root-hash>/` so new run directories can
 reuse results for the same staging root. Reused marker database paths continue
 to point to the original run's artifact. An initial check is required when no
 GDS-keyed result exists; existing older cache records may need one such check.
+
+When choosing a project DRC result, prefer any valid matching-GDS record from
+run state, the project's status file, or the shared cache. A stale shared-cache
+record must not override a matching run-local result. Cached results transition
+directly to final status without showing `drc checking`. Record the DRC
+decision (run/reuse/not run), reason, current/cached GDS hashes, cache source,
+resolved GDS path and force flag in project status and `drc-decision.json`,
+including before launching a new DRC process.
+
+Canonical DEF freshness tracks only relevant DEF-generation modules, not
+unrelated integration, workflow, audit, DRC or LVS Python modules. Track the
+selected variant's effective geometry, slots and blockages rather than hashing
+entire base-chip YAML and block-table files. Equivalent selected geometry in
+different chip configurations must reuse the same team/variant artifact.
+Normalize legacy broad stamps by ignoring dependencies removed from the current
+fingerprint, without forcing regeneration solely for that normalization.
+Print specific reasons for each rebuild, including changed relevant inputs,
+selected geometry/options, and missing or modified outputs.
+
+Project status distinguishes a completed DRC with violations (`drc error`)
+from an inability to execute or complete the check (`drc fail`). The DRC helper
+writes `drc-status.json` with outcome `passed`, `violations`, or
+`execution_error`. Persist the outcome in project status and the GDS-keyed
+cache without changing the existing audit/DRC pass/fail fields. Reused cached
+failures retain this distinction; older cached failures may infer violations
+from their marker database without rerunning DRC. Clear active worker lines
+for either final failure status. Missing layout, tool/deck/process failure,
+or missing/invalid reports are execution errors.

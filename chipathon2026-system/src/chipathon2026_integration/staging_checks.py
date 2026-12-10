@@ -9,6 +9,7 @@ import shutil
 from pathlib import Path
 import sys
 import threading
+import xml.etree.ElementTree as ET
 
 from .errors import IntegrationError
 from concurrent.futures import ThreadPoolExecutor
@@ -38,7 +39,7 @@ class Display:
                     self.workers[worker] = len(self.workers)
                 slot = self.workers[worker]
                 distance = self.slots - slot
-                line = '' if status in ('passed', 'audit error', 'drc error') else f'{team} [{status}]'
+                line = '' if status in ('passed', 'audit error', 'drc error', 'drc fail') else f'{team} [{status}]'
                 # Each pool worker owns one reusable row; clear it before writing.
                 sys.stdout.write(f'\033[{distance}F\033[2K' + line[:self.width]
                                  + f'\033[{distance}E')
@@ -148,24 +149,44 @@ def validate_projects(config, staging, run, state, values, report):
         previous = cache.get(team, {})
         shared_root = staging.parent / '.chipathon-drc-cache' / hashlib.sha256(str(staging.resolve()).encode()).hexdigest()
         shared_path = shared_root / f'{team}.json'
-        drc_cache = previous.get('drc_cache', {})
-        if shared_path.is_file():
-            try:
-                drc_cache = json.loads(shared_path.read_text())
-            except (OSError, ValueError):
-                pass
+        candidates = [('run state', previous.get('drc_cache', {}))]
+        for source, path in [('project status', directory / 'status.json'), ('shared cache', shared_path)]:
+            if path.is_file():
+                try:
+                    saved = json.loads(path.read_text())
+                    record_cache = saved.get('drc_cache', {}) if source == 'project status' else saved
+                    if isinstance(record_cache, dict):
+                        candidates.append((source, record_cache))
+                except (OSError, ValueError):
+                    pass
+        matching = [(source, saved) for source, saved in candidates
+                    if 'gds_sha256' in saved and saved['gds_sha256'] == gds_sha256
+                    and saved.get('result') in ('pass', 'fail')]
+        source, drc_cache = (matching[0] if matching else
+                             next(((source, saved) for source, saved in candidates if saved), ('none', {})))
+        forced = bool(config.get('_force_checks'))
+        reuse_drc = bool(matching) and not forced
+        reason = ('unchanged GDS; reusing result' if reuse_drc else
+                  'forced by --force-checks' if forced else
+                  'no GDS-keyed result exists' if 'gds_sha256' not in drc_cache else
+                  'unable to resolve current GDS' if gds_sha256 is None else
+                  'GDS contents changed' if drc_cache.get('gds_sha256') != gds_sha256 else
+                  'cached result is incomplete')
+        decision = {'action': 'reuse' if reuse_drc else 'run', 'reason': reason,
+                    'gds_path': str(gds_path.resolve()) if gds_sha256 is not None else None,
+                    'current_sha256': gds_sha256, 'cached_sha256': drc_cache.get('gds_sha256'),
+                    'cache_source': source, 'forced': forced}
         result = {'audit': None, 'drc': None, 'fingerprints': fingerprints,
                   'status': 'auditing', 'report': str(directory / 'audit.csv'), 'artifacts': {},
-                  'drc_cache': drc_cache}
+                  'drc_cache': drc_cache, 'drc_decision': decision}
         def persist():
             with STATE_LOCK:
                 cache[team] = dict(result)
                 save(run / 'state.json', state)
                 save(directory / 'status.json', result)
+                save(directory / 'drc-decision.json', result['drc_decision'])
         def execute(phase, templates):
-            if (phase == 'drc' and not config.get('_force_checks')
-                    and 'gds_sha256' in drc_cache and drc_cache['gds_sha256'] == gds_sha256
-                    and drc_cache.get('result') in ('pass', 'fail')):
+            if phase == 'drc' and reuse_drc:
                 result['drc_reused'] = True
                 result['drc'] = drc_cache['result']
                 result['artifacts']['drc'] = drc_cache.get('artifacts', {})
@@ -177,6 +198,10 @@ def validate_projects(config, staging, run, state, values, report):
                 for command in templates:
                     if '--output' in command:
                         artifact_paths.append(Path(command[command.index('--output') + 1].format_map(local)) / 'drc.lyrdb')
+            if phase == 'drc':
+                for path in artifact_paths:
+                    path.unlink(missing_ok=True)
+                    path.with_name('drc-status.json').unlink(missing_ok=True)
             previous_artifacts = previous.get('artifacts', {}).get(phase, {})
             artifacts_intact = all(Path(path).is_file() and hashlib.sha256(Path(path).read_bytes()).hexdigest() == digest
                                    for path, digest in previous_artifacts.items())
@@ -206,22 +231,44 @@ def validate_projects(config, staging, run, state, values, report):
         display.update(team, 'auditing')
         if not execute('audit', audit_commands):
             result['status'] = 'audit error'
+            result['drc_decision'] = {**decision, 'action': 'not run', 'reason': 'audit failed'}
             persist()
             display.update(team, result['status'])
             return False
         persist()
-        display.update(team, 'drc checking')
-        result['status'] = 'drc checking'
-        persist()
+        if not reuse_drc:
+            display.update(team, 'drc checking')
+            result['status'] = 'drc checking'
+            persist()
         passed = execute('drc', drc_commands)
-        result['drc_cache'] = {'gds_sha256': gds_sha256, 'result': result['drc'],
+        outcome = 'passed' if passed else drc_cache.get('outcome') if reuse_drc else None
+        if not passed and not reuse_drc:
+            for command in drc_commands:
+                if '--output' in command:
+                    status_path = Path(command[command.index('--output') + 1].format_map(local)) / 'drc-status.json'
+                    try:
+                        outcome = json.loads(status_path.read_text()).get('outcome')
+                    except (OSError, ValueError):
+                        pass
+        if not passed and not outcome:
+            # Older cached results have no explicit execution/violation outcome.
+            outcome = 'execution_error'
+            for path in result['artifacts'].get('drc', {}):
+                try:
+                    if ET.parse(path).findall('.//items/item'):
+                        outcome = 'violations'
+                        break
+                except (OSError, ET.ParseError):
+                    pass
+        result['drc_outcome'] = outcome
+        result['drc_cache'] = {'gds_sha256': gds_sha256, 'result': result['drc'], 'outcome': outcome,
                                'artifacts': result['artifacts'].get('drc', {}),
                                'error': result.get('drc_error'),
                                'source_run': drc_cache.get('source_run', str(run))
                                if result.get('drc_reused') else str(run)}
         shared_root.mkdir(parents=True, exist_ok=True)
         save(shared_path, result['drc_cache'])
-        result['status'] = 'passed' if passed else 'drc error'
+        result['status'] = 'passed' if passed else 'drc error' if outcome == 'violations' else 'drc fail'
         persist()
         display.update(team, result['status'])
         return passed

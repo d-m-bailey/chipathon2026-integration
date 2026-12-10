@@ -773,3 +773,22 @@ DRC results survive later audit failures and are shared across run directories
 through `.chipathon-drc-cache` beside the staging root. Reused artifact paths
 refer to the original run. Older results without a GDS-keyed record require
 one initial check to establish the new cache.
+
+To diagnose a DRC execution, inspect
+`<run>/projects/<TEAM>/drc-decision.json`. It records run/reuse, the reason,
+current/cached GDS hashes, selected cache source, GDS path and force flag.
+Cached results no longer display `drc checking`; that status means DRC is
+actually being launched. A stale shared cache cannot replace a matching
+run-local result.
+
+DEF freshness no longer hashes unrelated workflow/DRC/LVS modules or complete
+base-chip/block-table files. It checks the selected variant's geometry and the
+relevant generation inputs. Reusing a team/variant in another chip with the
+same geometry therefore does not rebuild it. Legacy broad stamps are narrowed
+without an automatic rebuild, and each actual rebuild prints its reasons.
+
+Project DRC status now distinguishes `drc error` (the check completed and found
+violations) from `drc fail` (it could not run or complete). The helper records
+the detailed outcome in `drc-status.json` beside the marker database, and
+`status.json`/the DRC cache retain it as well. This does not itself force a
+new DRC execution for unchanged GDS.

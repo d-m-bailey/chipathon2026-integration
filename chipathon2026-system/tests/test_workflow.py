@@ -758,7 +758,7 @@ def test_stage_records_drc_failure_and_reuses_it_without_rerun(tmp_path):
     status = json.loads((run / 'projects/A01/status.json').read_text())
     assert status['audit'] == 'pass'
     assert status['drc'] == 'fail'
-    assert status['status'] == 'drc error'
+    assert status['status'] == 'drc fail'
     log = run / 'project_drc-chip-A01-0.log'
     previous = log.stat().st_mtime_ns
     assert invoke('build') == 1
@@ -1011,3 +1011,101 @@ def test_drc_cache_depends_only_on_gds_across_metadata_tools_and_runs(tmp_path, 
     config['_force_checks'] = True
     validate_projects(config, staging, second, {'steps': {}}, {}, report)
     assert calls.count('project_drc') == 3
+
+
+def test_matching_run_drc_cache_is_not_overridden_by_stale_shared_cache(tmp_path, monkeypatch):
+    import hashlib
+    from chipathon2026_integration.staging_checks import validate_projects
+    from chipathon2026_integration import workflow, lvs
+    staging = tmp_path / 'staging'
+    team = staging / 'A01'
+    team.mkdir(parents=True)
+    info, lvs_path, gds = [team / name for name in ('info.yaml', 'lvs.json', 'core.gds')]
+    for path in (info, lvs_path, gds):
+        path.write_text('current')
+    monkeypatch.setattr(lvs, 'resolve_project_data', lambda *args: (info, lvs_path, gds))
+    digest = hashlib.sha256(gds.read_bytes()).hexdigest()
+    cache = {'gds_sha256': digest, 'result': 'fail', 'artifacts': {}, 'source_run': str(tmp_path)}
+    state = {'steps': {}, 'project_checks': {'A01': {'drc_cache': cache}}}
+    shared = staging.parent / '.chipathon-drc-cache' / hashlib.sha256(str(staging.resolve()).encode()).hexdigest()
+    shared.mkdir(parents=True)
+    (shared / 'A01.json').write_text(json.dumps({**cache, 'gds_sha256': 'old layout'}))
+    report = tmp_path / 'staging.report'
+    report.write_text(f'Data root: {staging}\nA01: staged\n  GDS saved: core.gds\n')
+    phases = []
+    monkeypatch.setattr(workflow, 'commands', lambda config, phase, *args: phases.append(phase))
+    config = {'chips': [], '_jobs': 1, 'commands': {'staging_audit': [['audit']], 'project_drc': [['drc']]}}
+    import pytest
+    with pytest.raises(ValueError, match='checks failed'):
+        validate_projects(config, staging, tmp_path, state, {}, report)
+    assert phases == ['staging_audit']
+    result = state['project_checks']['A01']
+    assert result['drc_reused'] is True
+    assert result['drc_decision']['action'] == 'reuse'
+    assert result['drc_decision']['cache_source'] == 'run state'
+    assert (tmp_path / 'projects/A01/drc-decision.json').exists()
+
+
+def test_def_freshness_ignores_unrelated_repo_and_base_table_changes(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from chipathon2026_integration import project_defs_cli as cli
+    inputs = [tmp_path / name for name in ('info.yaml', 'lvs.json', 'project.gds')]
+    for path in inputs:
+        path.write_text('stable')
+    monkeypatch.setattr(cli, 'resolve_project_data', lambda *args: inputs)
+    system = tmp_path / 'system'
+    package = system / 'src/chipathon2026_integration'
+    package.mkdir(parents=True)
+    unrelated = package / 'workflow_check.py'
+    unrelated.write_text('old DRC code')
+    generator = package / 'virtual_def.py'
+    generator.write_text('DEF generator')
+    table = tmp_path / 'blocks.data'
+    table.write_text('whole table v1')
+    base = tmp_path / 'base.yaml'
+    base.write_text('whole base v1')
+    chip = SimpleNamespace(base_chip=SimpleNamespace(path=base, variant=lambda code: 'same selected geometry'))
+    project = SimpleNamespace(team='A20', variant='BH')
+    monkeypatch.setattr(cli, 'SYSTEM_ROOT', system)
+    monkeypatch.setenv('CHIPATHON_BLOCK_DATA', str(table))
+    args = cli.parser().parse_args(['chip.yaml', '--tech-pdk', str(tmp_path / 'pdk')])
+    original = cli.input_fingerprint(args, chip, project)
+    unrelated.write_text('new DRC code')
+    base.write_text('another chip base with same selected geometry')
+    table.write_text('other rows changed')
+    current = cli.input_fingerprint(args, chip, project)
+    assert current == original
+    output = tmp_path / 'A20_BH.def'
+    output.write_text('DEF')
+    # Legacy broad stamp should not force regeneration just to remove dependencies.
+    legacy = {**original, 'files': {**original['files'], str(unrelated): 'old hash',
+                                  str(base): 'old base hash', str(table): 'old table hash'}}
+    previous = {'inputs': legacy, 'outputs': cli.output_hashes([output])}
+    assert cli.rebuild_reasons(previous, current, [output]) == []
+    generator.write_text('changed DEF generator')
+    changed = cli.input_fingerprint(args, chip, project)
+    reasons = cli.rebuild_reasons(previous, changed, [output])
+    assert reasons == [f'input changed: {generator}']
+
+
+def test_completed_drc_with_violations_displays_drc_error(tmp_path):
+    run, invoke = setup(tmp_path)
+    path = tmp_path / 'workflow.yaml'
+    config = yaml.safe_load(path.read_text())
+    script = '''from pathlib import Path
+import sys, json
+output = Path(sys.argv[sys.argv.index('--output') + 1])
+output.mkdir(parents=True, exist_ok=True)
+(output / 'drc.lyrdb').write_text('<report-database><items><item/></items></report-database>')
+(output / 'drc-status.json').write_text(json.dumps(dict(outcome='violations', violations=1)))
+raise SystemExit(1)
+'''
+    config['commands']['project_drc'] = [[sys.executable, '-c', script, '--output', '{run_root}/drc']]
+    path.write_text(yaml.safe_dump(config))
+    assert invoke('prepare') == 0
+    (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml']}))
+    assert invoke('stage') == 1
+    status = json.loads((run / 'projects/A01/status.json').read_text())
+    assert status['status'] == 'drc error'
+    assert status['drc_outcome'] == 'violations'
+    assert status['drc_cache']['outcome'] == 'violations'
