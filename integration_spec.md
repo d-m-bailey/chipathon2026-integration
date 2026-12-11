@@ -3000,8 +3000,9 @@ mode remains supported for LVS and top-level checks.
 During staged validation, show one reusable live row per active worker,
 up to `jobs` rows, with project name and current `auditing` or `drc checking`
 status. Clear a worker's row when its project completes, and reuse the row for
-its next project. Once all tasks finish, clear the live rows and print one
-ordered final row per project with `audit error`, `drc error`, or `passed`.
+its next project. Once all tasks finish, clear the live rows and print final
+rows grouped by chip, with one sorted row per referenced project in each chip
+showing its final status, such as `audit error`, `drc error`, or `passed`.
 Update live rows in place on interactive terminals; emit status transitions
 without escape codes on redirected outputs. Detailed subprocess output goes to per-project logs instead of
 interleaving with the live table. Each project has a separate audit report/CSV;
@@ -3046,7 +3047,10 @@ rendering based on the number of projects or terminal height.
 `--progress auto|tty|plain` (or YAML `progress`) selects rendering; auto uses
 in-place rendering on TTYs and plain transitions for redirected output. No
 TERM capability condition is required. Plain output suppresses identical
-status transitions. Final results are sorted by project name.
+status transitions. Final staged validation results are grouped by chip in workflow configuration
+order, with a chip-name header followed by project names and their final
+statuses sorted by project name. A project referenced by multiple chips appears
+under each chip, while validation still runs once per project.
 
 Staged project DRC uses the GDS path returned by integration's shared
 `resolve_project_data` resolver. Bare `LAYOUT_FILE` paths and `./` paths are

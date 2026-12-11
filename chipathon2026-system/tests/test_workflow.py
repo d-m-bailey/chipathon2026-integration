@@ -1510,3 +1510,26 @@ def test_stage_reviews_and_copies_only_referenced_projects(tmp_path, monkeypatch
     assert (staging / 'B02/info.yaml').read_text() == 'preserve local unrelated file'
     assert (staging / 'B02/local.txt').read_text() == 'preserve staged-only unrelated file'
     assert (staging / 'export_control/B02_export.pdf').read_text() == 'preserve unrelated export'
+
+
+def test_final_stage_results_grouped_by_chip(monkeypatch):
+    import io
+    from chipathon2026_integration.staging_checks import Display
+    chips = [{'name': 'second', 'projects': ['C03', 'A01']},
+             {'name': 'first', 'projects': ['B02', 'A01']}]
+    for mode in ('plain', 'tty'):
+        output = io.StringIO()
+        monkeypatch.setattr(sys, 'stdout', output)
+        display = Display(['C03', 'B02', 'A01'], mode=mode, jobs=1, chips=chips)
+        display.update('C03', 'passed')
+        display.update('B02', 'drc fail; lvs fail')
+        display.update('A01', 'audit error')
+        start = len(output.getvalue())
+        display.finish()
+        final = output.getvalue()[start:]
+        clean = final.replace('\r', '').replace('\033[2K', '').replace('\033[1F', '')
+        assert clean.strip().splitlines() == [
+            'Chip second:', 'A01 [audit error]', 'C03 [passed]',
+            'Chip first:', 'A01 [audit error]', 'B02 [drc fail; lvs fail]']
+        display.finish()
+        assert output.getvalue()[start:] == final

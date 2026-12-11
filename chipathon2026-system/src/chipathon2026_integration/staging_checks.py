@@ -103,8 +103,9 @@ def lvs_input_fingerprint(staging, team, modified, generated, project_files, run
 
 
 class Display:
-    def __init__(self, teams, mode='auto', jobs=4):
+    def __init__(self, teams, mode='auto', jobs=4, chips=None):
         self.rows = dict.fromkeys(teams)
+        self.chips = chips
         self.lock = threading.Lock()
         self.drawn = False
         self.emitted = {}
@@ -145,12 +146,18 @@ class Display:
                 for _ in range(self.slots):
                     sys.stdout.write('\r\033[2K\r\n')
                 sys.stdout.write(f'\033[{self.slots}F')
-            for team in sorted(self.rows):
-                status = self.rows[team]
-                if status is not None:
-                    prefix = '\r\033[2K' if self.terminal else ''
-                    ending = '\r\n' if self.terminal else '\n'
-                    sys.stdout.write(f'{prefix}{team} [{status}]' + ending)
+            prefix = '\r\033[2K' if self.terminal else ''
+            ending = '\r\n' if self.terminal else '\n'
+            groups = [(None, self.rows)] if self.chips is None else [
+                (chip['name'], set(chip['projects']) & self.rows.keys())
+                for chip in self.chips]
+            for chip, teams in groups:
+                if chip is not None:
+                    sys.stdout.write(f'{prefix}Chip {chip}:' + ending)
+                for team in sorted(teams):
+                    status = self.rows[team]
+                    if status is not None:
+                        sys.stdout.write(f'{prefix}{team} [{status}]' + ending)
             sys.stdout.flush()
 
 
@@ -160,7 +167,8 @@ def validate_projects(config, staging, run, state, values, report):
     records = parse_download_report(report)
     teams = [record.team for record in records]
     jobs = config.get('_jobs', config.get('jobs', 4))
-    display = Display(teams, config.get('_progress', config.get('progress', 'auto')), jobs=jobs)
+    display = Display(teams, config.get('_progress', config.get('progress', 'auto')), jobs=jobs,
+                      chips=config.get('chips'))
     cache = state.setdefault('project_checks', {})
     # Process inputs and validation code invalidate cached results when changed.
     pdk_files = {}
