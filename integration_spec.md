@@ -3122,9 +3122,19 @@ configs from the actual staged files under `staged-project-configs` before
 staged validation so preserved local settings are respected. Integrated
 namespace/wrapper/top-level configuration remains an integration-time stage.
 
-Download and staged audits cover only projects referenced by the workflow's
-chip YAMLs. Use a filtered `download-audit.report` for the download audit;
-retain the complete owner-facing download report in repository-list order.
+Download audits cover all projects in the complete current download report,
+including unchanged projects reused by incremental downloads, independently of
+workflow chip membership. Write the audit CSV to `<data_root>/audit.csv`.
+`{download_audit_report}` resolves to the complete download report (including
+an explicit download `--report` destination), and `{download_audit_csv}` resolves
+to `<data_root>/audit.csv`. Legacy `{run_root}/audit.csv` audit output arguments
+are redirected there. The CSV is operational metadata and is excluded from
+participant staging selections. Preparation downloads every repository in the
+repository list; incremental downloads refresh changed projects and retain
+unchanged projects, then rewrite the complete `<data_root>/download.report`
+(or explicit `--report` destination) in repository-list order.
+
+Staged audits cover only projects referenced by the workflow's chip YAMLs.
 Do not audit unrelated staged directories. DEF generation remains restricted
 to the exact project/variant pairs in all configured chip YAMLs. Download may
 still acquire all repo-list projects and prepare their standalone configs.

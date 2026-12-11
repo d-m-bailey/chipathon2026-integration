@@ -1395,3 +1395,31 @@ def test_lvs_results_reused_across_runs_until_sources_change(tmp_path, monkeypat
     validate_projects(config, staging, run, {'steps': {}}, {}, report)
     assert calls.count('project_lvs') == 2
     assert calls.count('project_drc') == 1
+
+
+def test_prepare_audits_complete_download_report_in_data_root(tmp_path, monkeypatch):
+    from chipathon2026_integration import workflow
+    monkeypatch.setattr(workflow, 'standalone_project_configs', lambda *args: None)
+    run, invoke = setup(tmp_path)
+    report = tmp_path / 'data/download.report'
+    report.write_text('A01: owner/a01\nB02: owner/b02\n')
+    (tmp_path / 'data/B02').mkdir()
+    (tmp_path / 'data/B02/info.yaml').write_text('unchanged project outside chip')
+    script = tmp_path / 'audit.py'
+    script.write_text(
+        'import sys\nfrom pathlib import Path\n'
+        'text = Path(sys.argv[1]).read_text()\n'
+        'assert "A01:" in text and "B02:" in text\n'
+        'Path(sys.argv[3]).write_text("Team,errors\\nA01,\\nB02,\\n")\n')
+    config = tmp_path / 'workflow.yaml'
+    value = yaml.safe_load(config.read_text())
+    value['commands']['audit'] = [[sys.executable, str(script),
+                                   '{download_audit_report}', '-o', '{run_root}/audit.csv']]
+    config.write_text(yaml.safe_dump(value))
+    assert invoke('prepare') == 0
+    assert (tmp_path / 'data/audit.csv').read_text() == 'Team,errors\nA01,\nB02,\n'
+    assert not (run / 'audit.csv').exists()
+    state = json.loads((run / 'state.json').read_text())
+    assert 'audit.csv' not in state['candidates']
+    assert 'audit.csv' not in state['changes']
+    assert 'B02/info.yaml' in state['candidates']

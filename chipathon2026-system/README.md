@@ -812,9 +812,10 @@ includes are normalized without changing original top names or participant
 files. They require no integrated layout. Staging regenerates standalone
 configs from actual staged/local files in `staged-project-configs`.
 
-Audits now cover only projects used by the workflow's chip YAMLs. Preparation
-uses `download-audit.report` (`{download_audit_report}` in command templates),
-leaving the complete owner-facing download report untouched. Staged audits
+Preparation audits every project in the complete download report, including
+unchanged projects reused by incremental downloads. `{download_audit_report}`
+points to that report; `{download_audit_csv}` writes `data_root/audit.csv`.
+The audit CSV is excluded from participant staging selections. Staged audits
 exclude unrelated projects/directories. DEF freshness checks still cover all
 and only the exact team/variant pairs in the configured chip files.
 

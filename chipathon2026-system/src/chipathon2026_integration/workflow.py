@@ -37,7 +37,7 @@ def expand_environment(argument: str) -> str:
 
 def participant_path(name: str) -> bool:
     return (not name.startswith(('.history/', '.download_logs/'))
-            and name not in ('download_manifest.json', 'download.report'))
+            and name not in ('download_manifest.json', 'download.report', 'audit.csv'))
 
 
 def available_candidate(name: str, unavailable: set[str]) -> bool:
@@ -494,15 +494,14 @@ def execute(args) -> None:
             if manifest_path.is_file():
                 downloaded = {entry['team'] for entry in json.loads(manifest_path.read_text()).get('projects', [])}
             standalone_project_configs(config, data, run, state, downloaded, 'download-project-configs')
-            filtered_report = run / 'download-audit.report'
+            # Download validation covers the complete report, including reused projects.
+            values['download_audit_report'] = str(report_path)
+            values['download_audit_csv'] = str(data / 'audit.csv')
             audit_config = {**config, 'commands': dict(config['commands'])}
-            if report_path.is_file():
-                selected_project_report(report_path, filtered_report, data, referenced)
-                audit_config['commands']['audit'] = [
-                    [arg.replace('{data_root}/download.report', '{download_audit_report}')
-                     .replace(str(report_path), '{download_audit_report}') for arg in command]
-                    for command in config['commands']['audit']]
-            values['download_audit_report'] = str(filtered_report)
+            audit_config['commands']['audit'] = [
+                [arg.replace('{run_root}/audit.csv', '{download_audit_csv}')
+                 for arg in command]
+                for command in config['commands']['audit']]
             commands(audit_config, 'audit', values, run, state)
             candidates, baseline = snapshot(data), snapshot(staging)
             # Operational metadata/history are not participant staging inputs.

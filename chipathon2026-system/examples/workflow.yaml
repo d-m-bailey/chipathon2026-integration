@@ -16,7 +16,7 @@ commands:
   audit:
     - [chipathon-audit,
        '{download_audit_report}', --tech-pdk, '${PDK_ROOT}/${PDK}',
-       -o, '{run_root}/audit.csv']
+       -o, '{download_audit_csv}']
   staging_audit:
     - [chipathon-audit, '{staging_report}',
        --tech-pdk, '${PDK_ROOT}/${PDK}',
