@@ -1422,4 +1422,91 @@ def test_prepare_audits_complete_download_report_in_data_root(tmp_path, monkeypa
     state = json.loads((run / 'state.json').read_text())
     assert 'audit.csv' not in state['candidates']
     assert 'audit.csv' not in state['changes']
-    assert 'B02/info.yaml' in state['candidates']
+    assert 'B02/info.yaml' not in state['candidates']
+
+
+def test_stage_diff_preview_is_bounded(tmp_path, capsys, monkeypatch):
+    from chipathon2026_integration import workflow
+    data, staging = tmp_path / 'data', tmp_path / 'staging'
+    data.mkdir()
+    staging.mkdir()
+    (staging / 'large.txt').write_text(''.join(f'old {i}\n' for i in range(10000)))
+    (data / 'large.txt').write_text(''.join(f'new {i}\n' for i in range(10000)))
+    original = workflow.difflib.unified_diff
+
+    def bounded_diff(old, new, **kwargs):
+        assert len(old) <= 100 and len(new) <= 100
+        yield from original(old, new, **kwargs)
+
+    monkeypatch.setattr(workflow.difflib, 'unified_diff', bounded_diff)
+    workflow._show_file_diff('large.txt', data, staging)
+    output = capsys.readouterr().out
+    assert 'Diff truncated' in output
+    assert len(output.splitlines()) <= 105
+    assert '9999' not in output
+
+
+def test_stage_diff_small_and_binary_files(tmp_path, capsys):
+    from chipathon2026_integration.workflow import _show_file_diff
+    data, staging = tmp_path / 'data', tmp_path / 'staging'
+    data.mkdir()
+    staging.mkdir()
+    (staging / 'file').write_text('old\n')
+    (data / 'file').write_text('new\n')
+    _show_file_diff('file', data, staging)
+    output = capsys.readouterr().out
+    assert '-old' in output and '+new' in output
+    assert 'truncated' not in output
+    (data / 'file').write_bytes(b'\x00binary')
+    _show_file_diff('file', data, staging)
+    assert 'Binary files differ (4 -> 7 bytes)' in capsys.readouterr().out
+
+
+def test_stage_diff_bounds_long_lines_and_utf8(tmp_path, capsys):
+    from chipathon2026_integration.workflow import _show_file_diff
+    data, staging = tmp_path / 'data', tmp_path / 'staging'
+    data.mkdir()
+    staging.mkdir()
+    # The byte limit cuts through a multibyte character.
+    (staging / 'file').write_text('aa' + '界' * 100000)
+    (data / 'file').write_text('bb' + '界' * 100000)
+    _show_file_diff('file', data, staging)
+    output = capsys.readouterr().out
+    assert 'Diff truncated' in output
+    assert 'Binary files' not in output
+    assert len(output.encode()) < 132000
+
+
+def test_stage_reviews_and_copies_only_referenced_projects(tmp_path, monkeypatch):
+    from chipathon2026_integration import workflow
+    run, invoke = setup(tmp_path)
+    data, staging = tmp_path / 'data', tmp_path / 'integration-data'
+    for root in (data, staging):
+        (root / 'B02').mkdir(parents=True)
+        (root / 'export_control').mkdir()
+    (data / 'B02/info.yaml').write_text('unrelated download')
+    (staging / 'B02/info.yaml').write_text('preserve local unrelated file')
+    (staging / 'B02/local.txt').write_text('preserve staged-only unrelated file')
+    (data / 'export_control/A01_export.pdf').write_text('referenced export')
+    (data / 'export_control/B02_export.pdf').write_text('unrelated export')
+    (staging / 'export_control/B02_export.pdf').write_text('preserve unrelated export')
+    assert invoke('prepare') == 0
+    state = json.loads((run / 'state.json').read_text())
+    expected = {'A01/info.yaml', 'export_control/A01_export.pdf'}
+    assert set(state['changes']) == expected
+    assert set(state['candidates']) == expected
+    # Simulate selection and candidate records from an older, unfiltered run.
+    state['candidates']['B02/info.yaml'] = 'old hash'
+    (run / 'state.json').write_text(json.dumps(state))
+    (run / 'selection.json').write_text(json.dumps({'files': [*expected, 'B02/info.yaml']}))
+    def review(state, *_):
+        assert set(state['changes']) == expected
+        return {'files': sorted(expected)}
+    monkeypatch.setattr(workflow, 'interactive_selection', review)
+    monkeypatch.setattr(workflow, 'audit_staging', lambda *args: None)
+    assert invoke('stage') == 0
+    assert (staging / 'A01/info.yaml').read_text() == 'new'
+    assert (staging / 'export_control/A01_export.pdf').read_text() == 'referenced export'
+    assert (staging / 'B02/info.yaml').read_text() == 'preserve local unrelated file'
+    assert (staging / 'B02/local.txt').read_text() == 'preserve staged-only unrelated file'
+    assert (staging / 'export_control/B02_export.pdf').read_text() == 'preserve unrelated export'

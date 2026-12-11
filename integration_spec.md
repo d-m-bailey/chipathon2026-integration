@@ -2855,9 +2855,19 @@ output to `<data_root>/.download_logs/<TEAM>.log`; reused projects retain their
 existing logs. Operational download logs are excluded from staging candidates.
 
 Staging is interactive when `selection.json` is absent or has an empty `files`
-array; `--interactive` forces review of a populated selection. For each
+array; `--interactive` forces review of a populated selection. File review, selection and copying cover only projects referenced by the
+workflow's chip YAMLs and their associated export documents. Exclude unrelated
+projects and documents from candidates and changes on prepare and every stage
+invocation, including selections saved by older runs. Preserve unrelated staged
+files without proposing deletions. Download and its audit still cover all
+repository-list projects. For each
 changed project, show the latest downloaded repository commit date and ID,
-plus staged/downloaded differences. Offer skip, replace, merge, individual
+plus staged/downloaded differences. Bound each text diff preview to the first
+100 lines and at most 64 KiB of each file, and display at most 100 diff lines.
+Do not compute a full-file diff before applying these limits. If either input
+or output is truncated, show an explicit truncation notice; full files remain
+available for review and staging copies the complete approved files.
+Offer skip, replace, merge, individual
 file selection, and quit. Replace approves all reviewed project changes,
 including deletions. Merge approves candidate copies, preserves staged-only
 files, and defaults to retaining existing `lvs_config.json` or the downloaded

@@ -855,3 +855,7 @@ Unrelated metadata, repository/tool changes and missing logs do not rerun LVS.
 A shared `.chipathon-lvs-cache` beside staging permits reuse across run
 folders with equivalent inputs. Use `--force-checks` when you intentionally
 want to rerun against changed tools/rules or regenerate logs.
+
+Stage file review and copying cover only projects referenced by the workflow's
+chip YAMLs, including their associated export documents. Unrelated staged files
+remain untouched. Preparation still downloads and audits all repo-list projects.

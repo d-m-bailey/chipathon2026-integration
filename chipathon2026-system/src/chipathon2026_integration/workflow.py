@@ -5,6 +5,7 @@ import argparse
 import codecs
 import difflib
 import hashlib
+from itertools import islice
 import json
 import os
 import re
@@ -40,10 +41,16 @@ def participant_path(name: str) -> bool:
             and name not in ('download_manifest.json', 'download.report', 'audit.csv'))
 
 
-def available_candidate(name: str, unavailable: set[str]) -> bool:
+def available_candidate(name: str, unavailable: set[str], referenced: set[str] | None = None) -> bool:
     owner = name.split('/')[0]
     if not participant_path(name) or owner.endswith('_failed') or owner in unavailable:
         return False
+    if referenced is not None:
+        if owner == 'export_control':
+            if not any(Path(name).name.startswith(team + '_') for team in referenced):
+                return False
+        elif owner not in referenced:
+            return False
     return not (owner == 'export_control' and any(Path(name).name.startswith(team + '_') for team in unavailable))
 
 
@@ -132,17 +139,33 @@ def _show_file_diff(name: str, data: Path, staging: Path) -> None:
     if not after.exists():
         print('Removed from download')
         return
-    old, new = before.read_bytes(), after.read_bytes()
-    try:
-        if b'\0' in old or b'\0' in new:
+    # Bound the inputs too: unified_diff can do substantial work before yielding.
+    limit = 100
+    byte_limit = 64 * 1024
+
+    def preview(path: Path):
+        with path.open('rb') as source:
+            content = source.read(byte_limit + 1)
+        if b'\0' in content:
             raise UnicodeError()
-        lines = difflib.unified_diff(old.decode('utf-8').splitlines(keepends=True),
-                                     new.decode('utf-8').splitlines(keepends=True),
-                                     fromfile=str(before), tofile=str(after))
-        sys.stdout.write(''.join(lines))
+        byte_truncated = len(content) > byte_limit
+        decoder = codecs.getincrementaldecoder('utf-8')()
+        text = decoder.decode(content[:byte_limit], final=not byte_truncated)
+        lines = text.splitlines(keepends=True)
+        return lines[:limit], byte_truncated or len(lines) > limit
+
+    try:
+        old, old_truncated = preview(before)
+        new, new_truncated = preview(after)
+        lines = difflib.unified_diff(old, new, fromfile=str(before), tofile=str(after))
+        shown = list(islice(lines, limit + 1))
+        sys.stdout.write(''.join(shown[:limit]))
         print()
+        if old_truncated or new_truncated or len(shown) > limit:
+            print('Diff truncated: preview limited to the first 100 lines of each file '
+                  '(64 KiB maximum) and 100 diff lines. Full files remain available for review.')
     except UnicodeError:
-        print(f'Binary files differ ({len(old)} -> {len(new)} bytes)')
+        print(f'Binary files differ ({before.stat().st_size} -> {after.stat().st_size} bytes)')
 
 
 def _yes(prompt: str, default: bool = False) -> bool:
@@ -464,6 +487,7 @@ def execute(args) -> None:
         state['config_hash'] = identity
         values = dict(data_root=str(data), staging_root=str(staging), run_root=str(run),
                       repo_root=str(REPOSITORY_ROOT), repo_list=str(repo_list), block_data=str(block_data))
+        referenced = {team for chip in config['chips'] for team in chip['projects']}
         if args.action == 'prepare':
             if 'candidates' in state:
                 raise ValueError('This run is already prepared; use a new run directory')
@@ -489,7 +513,6 @@ def execute(args) -> None:
                 state['download_failures'] = manifest['failures']
                 print('Download partially completed; preserving staged versions of failed projects: '
                       + ', '.join(entry['team'] for entry in manifest['failures']))
-            referenced = {team for chip in config['chips'] for team in chip['projects']}
             downloaded = referenced - unavailable_projects(data)
             if manifest_path.is_file():
                 downloaded = {entry['team'] for entry in json.loads(manifest_path.read_text()).get('projects', [])}
@@ -508,10 +531,10 @@ def execute(args) -> None:
             unavailable = unavailable_projects(data)
             state['unavailable_projects'] = sorted(unavailable)
             candidates = {k: v for k, v in candidates.items()
-                          if available_candidate(k, unavailable)}
+                          if available_candidate(k, unavailable, referenced)}
             changes = {k: {'candidate': candidates.get(k), 'staged': baseline.get(k)}
                        for k in sorted(candidates.keys() | baseline.keys())
-                       if available_candidate(k, unavailable) and candidates.get(k) != baseline.get(k)}
+                       if available_candidate(k, unavailable, referenced) and candidates.get(k) != baseline.get(k)}
             updates = {}
             manifest_path = data / 'download_manifest.json'
             if manifest_path.exists():
@@ -537,12 +560,12 @@ def execute(args) -> None:
             unavailable = unavailable_projects(data)
             state['unavailable_projects'] = sorted(unavailable)
             current = {name: digest for name, digest in snapshot(data).items()
-                       if available_candidate(name, unavailable)}
+                       if available_candidate(name, unavailable, referenced)}
             review_changed = current != state['candidates'] or baseline != state['baseline']
             state.update(candidates=current, baseline=baseline,
                          changes={name: {'candidate': current.get(name), 'staged': baseline.get(name)}
                                   for name in sorted(current.keys() | baseline.keys())
-                                  if available_candidate(name, unavailable) and current.get(name) != baseline.get(name)})
+                                  if available_candidate(name, unavailable, referenced) and current.get(name) != baseline.get(name)})
             # Refresh repository dates for each new review.
             state['repository_updates'] = {}
             if previous_staged is not None and baseline != previous_staged:
@@ -563,7 +586,7 @@ def execute(args) -> None:
             selection_path = run / 'selection.json'
             record = json.loads(selection_path.read_text()) if selection_path.exists() else {'files': []}
             record['files'] = [name for name in record.get('files', [])
-                               if available_candidate(name, unavailable)]
+                               if available_candidate(name, unavailable, referenced)]
             if repeated or review_changed or args.interactive or not record.get('files'):
                 record = interactive_selection(state, data, staging, run)
                 if not record['files']:
