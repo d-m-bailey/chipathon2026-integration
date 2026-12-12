@@ -880,3 +880,10 @@ Active project and chip worker rows show elapsed `HH:MM`, refreshed every minute
 even while a command is silent. Runtime continues across statuses within a task
 and starts over for the next task. Plain progress emits a new elapsed line each
 minute; terminal progress updates the existing row.
+
+Build checks all configured chips for freshness, even with no selected updates.
+Per-chip records are kept in `<run>/chips/<chip>/status.json` and run state.
+Changes to any referenced project GDS invalidate that chip's assembly and checks;
+missing status also schedules them. Unchanged successful chips are reused.
+Failed phases can be retried, and an integration failure on one chip does not
+prevent top-level checks on another successfully integrated chip.

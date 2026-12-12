@@ -410,24 +410,46 @@ def update_workflow_lvs(config, run, state, values):
         save(run / 'state.json', state)
 
 
+def chip_outcome(config, state, chip, phase):
+    templates = config['commands'].get(phase, [])
+    steps = [state['steps'].get(f'{phase}-{chip}--{index}', {})
+             for index in range(len(templates))]
+    if any(step.get('status') == 'fail' for step in steps):
+        return 'fail'
+    if any(step.get('status') == 'running' for step in steps):
+        return 'error'
+    if steps and all(step.get('returncode') == 0 for step in steps):
+        return 'pass'
+    return 'not run'
+
+
+def chip_fingerprint(chip, config, staging, state):
+    from .lvs import resolve_project_data
+    layouts = {}
+    for team in chip['projects']:
+        try:
+            _, _, gds = resolve_project_data(staging, team)
+            layouts[team] = hashlib.sha256(gds.read_bytes()).hexdigest()
+        except (IntegrationError, OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as exc:
+            layouts[team] = {'error': str(exc)}
+    inputs = {'gds': layouts,
+              'files': {name: digest for name, digest in state['staged_hashes'].items()
+                        if name.split('/')[0] in chip['projects']},
+              'chip': hashlib.sha256(Path(chip['config']).read_bytes()).hexdigest(),
+              'base_chip': hashlib.sha256(Path(chip['base_chip']).read_bytes()).hexdigest(),
+              'block_data': hashlib.sha256(Path(config['_block_data']).read_bytes()).hexdigest(),
+              'commands': {phase: config['commands'].get(phase) for phase in
+                           ('integrate', 'top_drc', 'top_lvs')},
+              'tools': state.get('lvs_tool_revisions', {})}
+    return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest(), inputs
+
+
 def print_build_summary(config, state):
     """Report top-level checks separately from staged project checks."""
-    def outcome(chip, phase):
-        templates = config['commands'].get(phase, [])
-        steps = [state['steps'].get(f'{phase}-{chip}--{index}', {})
-                 for index in range(len(templates))]
-        if any(step.get('status') == 'fail' for step in steps):
-            return 'fail'
-        if any(step.get('status') == 'running' for step in steps):
-            return 'error'
-        if steps and all(step.get('returncode') == 0 for step in steps):
-            return 'pass'
-        return 'not run'
-
     print('Build summary:')
     for chip in config['chips']:
-        print(f'Chip {chip["name"]}: DRC {outcome(chip["name"], "top_drc")}; '
-              f'LVS {outcome(chip["name"], "top_lvs")}')
+        print(f'Chip {chip["name"]}: DRC {chip_outcome(config, state, chip["name"], "top_drc")}; '
+              f'LVS {chip_outcome(config, state, chip["name"], "top_lvs")}')
         for team in sorted(chip['projects']):
             status = state.get('project_checks', {}).get(team, {}).get('status', 'not checked')
             print(f'  {team} [{status}]')
@@ -475,6 +497,7 @@ def execute(args) -> None:
         base_override = (config_path.parent / base_override).resolve()
     repo_list = (config_path.parent / config.get('repo_list', 'repo.list')).resolve()
     block_data = (config_path.parent / config.get('block_data', str(BLOCK_DATA_PATH.resolve()))).resolve()
+    config['_block_data'] = str(block_data)
     variants = load_block_variants(block_data)
     chips = []
     referenced_hashes = {str(block_data): hashlib.sha256(block_data.read_bytes()).hexdigest()}
@@ -692,7 +715,29 @@ def execute(args) -> None:
                         raise ValueError(f'Cannot determine export document owner: {name}')
                     owner = matches[0]
                 teams.add(owner)
-            affected = [chip for chip in config['chips'] if teams.intersection(chip['projects'])]
+            affected = []
+            chip_records = state.setdefault('chip_checks', {})
+            for chip in config['chips']:
+                name = chip['name']
+                fingerprint, inputs = chip_fingerprint(chip, config, staging, state)
+                previous = chip_records.get(name, {})
+                if previous.get('fingerprint') != fingerprint:
+                    for key in list(state['steps']):
+                        if any(key.startswith(f'{phase}-{name}--') for phase in
+                               ('integrate', 'top_drc', 'top_lvs')):
+                            state['steps'].pop(key)
+                    previous = {'fingerprint': fingerprint, 'inputs': inputs,
+                                'status': 'outdated' if previous else 'not run', 'steps': {}}
+                    chip_records[name] = previous
+                else:
+                    # Staging invalidation can remove records for unchanged chips.
+                    state['steps'].update(previous.get('steps', {}))
+                if any(chip_outcome(config, state, name, phase) != 'pass'
+                       for phase in ('integrate', 'top_drc', 'top_lvs')):
+                    affected.append(chip)
+                directory = run / 'chips' / name
+                directory.mkdir(parents=True, exist_ok=True)
+                save(directory / 'status.json', previous)
             ignored = sorted(teams - known_teams)
             if ignored:
                 print('Skipping projects/directories outside this workflow: ' + ', '.join(ignored))
@@ -705,6 +750,21 @@ def execute(args) -> None:
             if not affected:
                 print('No configured chips are affected; no integration or DRC/LVS required.')
             integration_locks = {}
+            build_errors = []
+            def persist_chip(chip):
+                name = chip['name']
+                with STATE_LOCK:
+                    record = chip_records[name]
+                    record.update(integration=chip_outcome(config, state, name, 'integrate'),
+                                  drc=chip_outcome(config, state, name, 'top_drc'),
+                                  lvs=chip_outcome(config, state, name, 'top_lvs'))
+                    record['status'] = 'pass' if all(record[key] == 'pass' for key in
+                                                              ('integration', 'drc', 'lvs')) else 'incomplete'
+                    record['steps'] = {key: value for key, value in state['steps'].items()
+                                       if any(key.startswith(f'{phase}-{name}--') for phase in
+                                              ('integrate', 'top_drc', 'top_lvs'))}
+                    save(run / 'chips' / name / 'status.json', record)
+                    save(state_path, state)
             def task(chip, phases, display, team=None):
                 local = {**values, 'chip': chip['name'], 'chip_config': chip['config'],
                          'base_chip': chip['base_chip']}
@@ -729,10 +789,12 @@ def execute(args) -> None:
                             display.update(chip['name'], label)
                             commands({**config, '_quiet': True}, phase, local, run, state)
                         display.update(chip['name'], 'completed')
-                    except BaseException:
+                    except (IntegrationError, OSError, ValueError, KeyError, TypeError) as exc:
                         display.update(chip['name'], 'failed')
-                        raise
+                        with STATE_LOCK:
+                            build_errors.append(str(exc))
                     finally:
+                        persist_chip(chip)
                         for lock in reversed(locks):
                             lock.release()
                 return run_task
@@ -745,11 +807,16 @@ def execute(args) -> None:
                                       active_statuses=('integrating', 'drc checking', 'lvs checking'))
                     display.start()
                     try:
-                        parallel_tasks([task(chip, phases, display) for chip in affected], jobs)
+                        eligible = affected if phases == ['integrate'] else [
+                            chip for chip in affected
+                            if chip_outcome(config, state, chip['name'], 'integrate') == 'pass']
+                        parallel_tasks([task(chip, phases, display) for chip in eligible], jobs)
                     finally:
                         display.finish(show_results=False)
             finally:
                 print_build_summary(config, state)
+            if build_errors:
+                raise ValueError('Build tasks failed: ' + '; '.join(build_errors))
             if snapshot(staging) != state['staged_hashes']:
                 raise ValueError('A command modified staged inputs; results cannot be accepted')
             state['status'] = 'pass'

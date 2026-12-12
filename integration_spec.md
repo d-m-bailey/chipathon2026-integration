@@ -3236,3 +3236,19 @@ every 60 seconds even when subprocesses produce no output. TTY output updates
 in place; plain output emits updated elapsed lines without escape sequences
 and suppresses identical lines. Stop refreshing completed workers and shut down
 the refresh timer before clearing rows and printing final summaries.
+
+
+Build freshness is tracked per chip in run state (`chip_checks`) and
+`<run_root>/chips/<chip>/status.json`, independently of staging selections.
+Check every configured chip. Missing chip status requires assembly and
+chip-level DRC/LVS, even if no project updates were selected. Fingerprint the
+selected GDS contents for every referenced project, staged project inputs,
+chip/base-chip definitions, selected block table, build commands and recorded
+tool revisions. Any project GDS update makes its chips outdated and invalidates
+their assembly and top-level checks. Unchanged successful chip results are
+reused; incomplete or failed phases resume without repeating successful phases.
+Persist integration, DRC and LVS outcomes separately with inputs and command
+records. An integration failure blocks checks only for that chip; finish
+assembly of other chips and check those that integrated successfully before
+reporting overall build failure. This supersedes selection-only affected-chip
+detection and integration failures blocking checks on unrelated chips.

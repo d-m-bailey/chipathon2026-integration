@@ -493,7 +493,7 @@ def test_build_skips_unreferenced_projects_and_deleted_backups(tmp_path, capsys)
     assert (tmp_path / 'order').read_text().splitlines().count('integrate') == 1
 
 
-def test_build_with_only_unreferenced_selections_has_no_integrations(tmp_path, capsys):
+def test_build_with_no_referenced_selections_checks_chips_missing_status(tmp_path, capsys):
     run, invoke = setup(tmp_path)
     assert invoke('prepare') == 0
     (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml']}))
@@ -503,8 +503,10 @@ def test_build_with_only_unreferenced_selections_has_no_integrations(tmp_path, c
     state['selected'] = ['D04/info.yaml']
     path.write_text(json.dumps(state))
     assert invoke('build') == 0
+    assert 'integrate' in (tmp_path / 'order').read_text()
+    assert invoke('build') == 0
     assert 'No configured chips are affected' in capsys.readouterr().out
-    assert 'integrate' not in (tmp_path / 'order').read_text()
+    assert (tmp_path / 'order').read_text().splitlines().count('integrate') == 1
 
 
 def test_example_generates_project_defs_before_chip_assembly():
@@ -1684,3 +1686,68 @@ def test_worker_timer_refreshes_every_minute_and_stops(monkeypatch):
     real.start()
     real.finish()
     assert not real.refresh_thread.is_alive()
+
+
+def test_chip_status_rebuilds_only_chips_with_updated_gds(tmp_path, monkeypatch):
+    from chipathon2026_integration import lvs, workflow
+    run, invoke = setup(tmp_path)
+    config_path = tmp_path / 'workflow.yaml'
+    config = yaml.safe_load(config_path.read_text())
+    second = yaml.safe_load((tmp_path / 'chip.yaml').read_text())
+    second['chip']['name'] = 'other'
+    second['projects'][0]['team'] = 'B02'
+    (tmp_path / 'other.yaml').write_text(yaml.safe_dump(second))
+    config['chips'].append({'config': 'other.yaml'})
+    config_path.write_text(yaml.safe_dump(config))
+    (tmp_path / 'data/B02').mkdir()
+    (tmp_path / 'data/B02/info.yaml').write_text('new')
+    for team in ('A01', 'B02'):
+        (tmp_path / 'data' / team / 'core.gds').write_bytes(b'original')
+    monkeypatch.setattr(lvs, 'resolve_project_data', lambda root, team:
+        (root / team / 'info.yaml', root / team / 'lvs.json', root / team / 'core.gds'))
+    assert invoke('prepare') == 0
+    (run / 'selection.json').write_text(json.dumps({'files': [
+        f'{team}/{name}' for team in ('A01', 'B02') for name in ('info.yaml', 'core.gds')]}))
+    assert invoke('stage') == 0
+    assert invoke('build') == 0
+    original_other = (run / 'chips/other/status.json').read_bytes()
+    assert json.loads(original_other)['status'] == 'pass'
+    assert invoke('build') == 0
+    assert (tmp_path / 'order').read_text().splitlines().count('integrate') == 2
+    # Simulate a reviewed staged GDS update with no selected project hints.
+    (tmp_path / 'integration-data/A01/core.gds').write_bytes(b'changed')
+    state = json.loads((run / 'state.json').read_text())
+    state['staged_hashes'] = workflow.snapshot(tmp_path / 'integration-data')
+    state['selected'] = []
+    (run / 'state.json').write_text(json.dumps(state))
+    assert invoke('build') == 0
+    state = json.loads((run / 'state.json').read_text())
+    assert state['affected_chips'] == ['chip']
+    assert (tmp_path / 'order').read_text().splitlines().count('integrate') == 3
+    assert (run / 'chips/other/status.json').read_bytes() == original_other
+    assert state['chip_checks']['chip']['inputs']['gds']['A01'] != state['chip_checks']['other']['inputs']['gds']['B02']
+
+
+def test_failed_chip_does_not_block_checks_on_integrated_chip(tmp_path):
+    run, invoke = setup(tmp_path)
+    config_path = tmp_path / 'workflow.yaml'
+    config = yaml.safe_load(config_path.read_text())
+    second = yaml.safe_load((tmp_path / 'chip.yaml').read_text())
+    second['chip']['name'] = 'other'
+    (tmp_path / 'other.yaml').write_text(yaml.safe_dump(second))
+    config['chips'].append({'config': 'other.yaml'})
+    config['commands']['integrate'] = [[sys.executable, '-c',
+        'import sys; raise SystemExit(1 if sys.argv[1] == "chip" else 0)', '{chip}']]
+    config_path.write_text(yaml.safe_dump(config))
+    assert invoke('prepare') == 0
+    (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml']}))
+    assert invoke('stage') == 0
+    assert invoke('build') == 1
+    failed = json.loads((run / 'chips/chip/status.json').read_text())
+    passed = json.loads((run / 'chips/other/status.json').read_text())
+    assert failed['integration'] == 'fail'
+    assert failed['drc'] == failed['lvs'] == 'not run'
+    assert passed['integration'] == passed['drc'] == passed['lvs'] == 'pass'
+    assert invoke('build') == 1
+    state = json.loads((run / 'state.json').read_text())
+    assert state['affected_chips'] == ['chip']
