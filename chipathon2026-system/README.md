@@ -887,3 +887,7 @@ Changes to any referenced project GDS invalidate that chip's assembly and checks
 missing status also schedules them. Unchanged successful chips are reused.
 Failed phases can be retried, and an integration failure on one chip does not
 prevent top-level checks on another successfully integrated chip.
+
+Each build worker runs one chip through integration → DRC → LVS without waiting
+for other chips' integrations. Up to `jobs` chip pipelines run at once; chips
+sharing a declared LVS output directory serialize to protect their artifacts.

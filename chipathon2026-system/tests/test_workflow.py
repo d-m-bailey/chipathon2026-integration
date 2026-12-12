@@ -1751,3 +1751,44 @@ def test_failed_chip_does_not_block_checks_on_integrated_chip(tmp_path):
     assert invoke('build') == 1
     state = json.loads((run / 'state.json').read_text())
     assert state['affected_chips'] == ['chip']
+
+
+def test_chip_drc_starts_before_other_integration_finishes(tmp_path, monkeypatch):
+    import threading
+    from chipathon2026_integration import workflow
+    run, invoke = setup(tmp_path)
+    config_path = tmp_path / 'workflow.yaml'
+    config = yaml.safe_load(config_path.read_text())
+    second = yaml.safe_load((tmp_path / 'chip.yaml').read_text())
+    second['chip']['name'] = 'other'
+    (tmp_path / 'other.yaml').write_text(yaml.safe_dump(second))
+    config['chips'].append({'config': 'other.yaml'})
+    config['jobs'] = 2
+    config_path.write_text(yaml.safe_dump(config))
+    assert invoke('prepare') == 0
+    (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml']}))
+    assert invoke('stage') == 0
+    original = workflow.commands
+    other_integrating, first_drc = threading.Event(), threading.Event()
+    events = []
+    def command(config, phase, values, run, state):
+        if phase not in ('integrate', 'top_drc', 'top_lvs'):
+            return original(config, phase, values, run, state)
+        chip = values['chip']
+        if phase == 'integrate':
+            if chip == 'other':
+                other_integrating.set()
+                assert first_drc.wait(5), 'Other integration blocked the first chip DRC'
+            else:
+                assert other_integrating.wait(5)
+        with workflow.STATE_LOCK:
+            events.append((chip, phase))
+            state['steps'][f'{phase}-{chip}--0'] = {'status': 'pass', 'returncode': 0}
+            if phase == 'top_drc' and chip == 'chip':
+                first_drc.set()
+    monkeypatch.setattr(workflow, 'commands', command)
+    assert invoke('build') == 0
+    assert events.index(('chip', 'top_drc')) < events.index(('other', 'integrate'))
+    for chip in ('chip', 'other'):
+        assert [phase for name, phase in events if name == chip] == ['integrate', 'top_drc', 'top_lvs']
+        assert json.loads((run / 'chips' / chip / 'status.json').read_text())['status'] == 'pass'

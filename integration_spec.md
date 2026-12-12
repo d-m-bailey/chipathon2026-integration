@@ -3252,3 +3252,15 @@ records. An integration failure blocks checks only for that chip; finish
 assembly of other chips and check those that integrated successfully before
 reporting overall build failure. This supersedes selection-only affected-chip
 detection and integration failures blocking checks on unrelated chips.
+
+
+Build uses bounded per-chip pipelines: integration, then top-level DRC, then
+top-level LVS. Each chip starts its checks immediately after its own integration
+succeeds, without waiting for other chip integrations. At most `jobs` chip
+pipelines run concurrently. Failure blocks subsequent steps only in that chip's
+pipeline; other pipelines finish. Pipelines sharing a declared LVS output
+directory serialize for their complete duration to prevent assembly overwriting
+artifacts while checks read them. Preserve per-command caching, logs, chip status,
+live worker rows and final summaries. Chip elapsed runtime continues across the
+entire pipeline. This supersedes the global barrier between integration and
+top-level checks.

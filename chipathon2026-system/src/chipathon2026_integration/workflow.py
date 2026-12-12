@@ -771,7 +771,7 @@ def execute(args) -> None:
                 if team is not None:
                     local['team'] = team
                 shared = []
-                if phases == ['integrate']:
+                if 'integrate' in phases:
                     for template in config['commands']['integrate']:
                         argv = [arg.format_map(local) for arg in template]
                         if '--lvs-output-root' in argv:
@@ -799,21 +799,16 @@ def execute(args) -> None:
                             lock.release()
                 return run_task
             from .staging_checks import Display
+            display = Display([chip['name'] for chip in affected],
+                              config.get('_progress', config.get('progress', 'auto')),
+                              jobs=jobs,
+                              active_statuses=('integrating', 'drc checking', 'lvs checking'))
+            display.start()
             try:
-                for phases in (['integrate'], ['top_drc', 'top_lvs']):
-                    display = Display([chip['name'] for chip in affected],
-                                      config.get('_progress', config.get('progress', 'auto')),
-                                      jobs=jobs,
-                                      active_statuses=('integrating', 'drc checking', 'lvs checking'))
-                    display.start()
-                    try:
-                        eligible = affected if phases == ['integrate'] else [
-                            chip for chip in affected
-                            if chip_outcome(config, state, chip['name'], 'integrate') == 'pass']
-                        parallel_tasks([task(chip, phases, display) for chip in eligible], jobs)
-                    finally:
-                        display.finish(show_results=False)
+                parallel_tasks([task(chip, ['integrate', 'top_drc', 'top_lvs'], display)
+                                for chip in affected], jobs)
             finally:
+                display.finish(show_results=False)
                 print_build_summary(config, state)
             if build_errors:
                 raise ValueError('Build tasks failed: ' + '; '.join(build_errors))
