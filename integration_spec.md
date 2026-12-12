@@ -3264,3 +3264,31 @@ artifacts while checks read them. Preserve per-command caching, logs, chip statu
 live worker rows and final summaries. Chip elapsed runtime continues across the
 entire pipeline. This supersedes the global barrier between integration and
 top-level checks.
+
+The final build failure message lists each task error on its own indented line
+under `ERROR: Build tasks failed:`, retaining the associated log path.
+
+
+Successful chip pipelines are shared across run directories under the staging
+sibling `.chipathon-chip-cache/<staging-root-hash>/<chip>/<fingerprint>.json`.
+Retain integration/DRC/LVS status, inputs, command records, source run and hashes
+of retained artifacts/logs. Prefer matching run-local results, then matching
+shared results. Reuse a successful shared result only while its saved outputs
+and logs exist and match; preserve original artifact/log paths rather than
+claiming they were generated in the new run. Missing/modified retained outputs
+require rebuilding. Failed or incomplete pipelines resume within their original
+run; another run starts a fresh pipeline. `--force-checks` bypasses chip check
+reuse; when a cross-run result supplies integration, regenerate integration in
+the current run before forced checks so commands find their current-run inputs.
+
+GDS identity for project DRC/LVS and chip freshness/artifact validation ignores
+only the BGNLIB and BGNSTR date/time payloads and zero padding after ENDLIB.
+Use a versioned SHA-256 over the remaining record stream without rewriting GDS.
+Names, text, properties, hierarchy, units, layers, geometry and record ordering
+remain significant. This is conservative timestamp-insensitive identity, not
+geometric canonicalization. Non-GDS or malformed streams fall back to byte hashes;
+do not silently discard unknown data. Normalize GDS entries in chip project-file
+fingerprints as well, so raw file hashes do not override timestamp-insensitive
+identity. Byte hashes remain in download records, review guards and provenance.
+This supersedes byte-only GDS freshness for these checks. Existing byte-keyed
+GDS cache records may require one initial check to establish the new identity.

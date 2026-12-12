@@ -891,3 +891,16 @@ prevent top-level checks on another successfully integrated chip.
 Each build worker runs one chip through integration → DRC → LVS without waiting
 for other chips' integrations. Up to `jobs` chip pipelines run at once; chips
 sharing a declared LVS output directory serialize to protect their artifacts.
+
+Successful chip pipelines are cached across runs in the staging sibling
+`.chipathon-chip-cache/<staging-root-hash>/<chip>/`. Reused statuses retain the
+original source run, artifacts and logs; keep those files available. Missing or
+changed saved files require rebuilding. Incomplete pipelines can resume within
+the same run; a different run starts them afresh. `--force-checks` reruns chip
+checks, rebuilding integration first when needed for a cross-run result.
+
+Project DRC/LVS and chip cache GDS fingerprints ignore library/cell timestamps
+and zero trailing padding. They still detect changed geometry, layers, text,
+properties, hierarchy, names, units or record order. Original files and download
+hashes are unchanged. This prevents timestamp-only GDS rewrites from making
+layouts dirty; it does not equate arbitrarily reordered GDS files.

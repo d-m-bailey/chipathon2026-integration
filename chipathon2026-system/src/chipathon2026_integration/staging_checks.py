@@ -14,6 +14,7 @@ import time
 import xml.etree.ElementTree as ET
 
 from .errors import IntegrationError
+from .layout_hash import content_sha256, layout_sha256
 from concurrent.futures import ThreadPoolExecutor
 
 
@@ -95,7 +96,7 @@ def lvs_input_fingerprint(staging, team, modified, generated, project_files, run
             child = (child if child.is_absolute() else source.parent / child).resolve()
             paths.add(child)
             pending.append(child)
-    files = {str(path.resolve()).replace(str(run.resolve()), '<RUN>'): hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+    files = {str(path.resolve()).replace(str(run.resolve()), '<RUN>'): content_sha256(path) if path.is_file() else None
              for path in sorted(paths)}
     config_content = modified.read_text().replace(str(run.resolve()), '<RUN>') if modified.is_file() else None
     transformed = [item.get('generated_sha256') for item in generated.get('source_transformations', [])]
@@ -282,7 +283,7 @@ def validate_projects(config, staging, run, state, values, report):
         try:
             from .lvs import resolve_project_data
             _, _, gds_path = resolve_project_data(staging, team)
-            gds_sha256 = hashlib.sha256(gds_path.read_bytes()).hexdigest()
+            gds_sha256 = layout_sha256(gds_path)
         except (OSError, ValueError, KeyError, TypeError, IntegrationError):
             # An unresolved layout can still produce a cached execution failure.
             pass

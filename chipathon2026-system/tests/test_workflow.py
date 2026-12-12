@@ -1625,7 +1625,11 @@ def test_build_failure_prints_summary_and_skipped_checks(tmp_path, capsys):
     assert invoke('stage') == 0
     capsys.readouterr()
     assert invoke('build') == 1
-    output = capsys.readouterr().out
+    captured = capsys.readouterr()
+    output = captured.out
+    assert captured.err.splitlines()[-2:] == [
+        'ERROR: Build tasks failed:',
+        f'  top_drc-chip--0 failed (3); see {run}/top_drc-chip--0.log']
     assert 'PRIVATE-FAILURE' not in output
     assert 'Chip chip: DRC fail; LVS not run\n  A01 [passed]' in output
     assert 'top_lvs' not in (tmp_path / 'order').read_text()
@@ -1792,3 +1796,115 @@ def test_chip_drc_starts_before_other_integration_finishes(tmp_path, monkeypatch
     for chip in ('chip', 'other'):
         assert [phase for name, phase in events if name == chip] == ['integrate', 'top_drc', 'top_lvs']
         assert json.loads((run / 'chips' / chip / 'status.json').read_text())['status'] == 'pass'
+
+
+def test_chip_shared_cache_across_runs_and_timestamp_only_updates(tmp_path, monkeypatch):
+    import hashlib
+    from test_layout_hash import gds
+    from chipathon2026_integration import lvs, workflow
+    run, invoke = setup(tmp_path)
+    monkeypatch.setattr(lvs, 'resolve_project_data', lambda root, team:
+        (root / team / 'info.yaml', root / team / 'lvs.json', root / team / 'core.gds'))
+    layout = tmp_path / 'data/A01/core.gds'
+    layout.write_bytes(gds())
+    config_path = tmp_path / 'workflow.yaml'
+    config = yaml.safe_load(config_path.read_text())
+    config['commands']['integrate'] = [[sys.executable, '-c',
+        'import sys; from pathlib import Path; import shutil; '
+        'root=Path(sys.argv[2]); root.mkdir(parents=True,exist_ok=True); '
+        'shutil.copy2("integration-data/A01/core.gds", root/"chip.gds"); '
+        'Path("order").open("a").write("integrate\\n")',
+        '--output-root', '{run_root}/integrated']]
+    config_path.write_text(yaml.safe_dump(config))
+    assert invoke('prepare') == 0
+    (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml', 'A01/core.gds']}))
+    assert invoke('stage') == 0
+    assert invoke('build') == 0
+    scope = hashlib.sha256(str((tmp_path / 'integration-data').resolve()).encode()).hexdigest()
+    assert len(list((tmp_path / '.chipathon-chip-cache' / scope / 'chip').glob('*.json'))) == 1
+    original = json.loads((run / 'chips/chip/status.json').read_text())
+    # Timestamp-only output changes keep the cached artifacts valid too.
+    (run / 'integrated/chip.gds').write_bytes(gds(timestamp=2))
+    assert workflow.chip_artifacts_intact(original)
+    layout.write_bytes(gds(timestamp=3))
+    new_run = tmp_path / 'new-run'
+    def again(action, force=False):
+        return main([action, '--config', str(config_path), '--run', str(new_run)]
+                    + (['--force-checks'] if force else []))
+    assert again('prepare') == 0
+    (new_run / 'selection.json').write_text(json.dumps({'files': ['A01/core.gds']}))
+    assert again('stage') == 0
+    assert again('build') == 0
+    reused = json.loads((new_run / 'chips/chip/status.json').read_text())
+    assert reused['source_run'] == str(run)
+    assert reused['fingerprint'] == original['fingerprint']
+    assert (tmp_path / 'order').read_text().splitlines().count('integrate') == 1
+    # Missing retained artifacts require a fresh pipeline in the current run.
+    (run / 'integrated/chip.gds').unlink()
+    assert again('build') == 0
+    assert (new_run / 'integrated/chip.gds').is_file()
+    assert (tmp_path / 'order').read_text().splitlines().count('integrate') == 2
+    assert json.loads((new_run / 'chips/chip/status.json').read_text())['source_run'] == str(new_run)
+    assert again('build', force=True) == 0
+    assert (tmp_path / 'order').read_text().splitlines().count('top_drc') == 3
+
+    # Real geometry changes invalidate the input-keyed chip cache.
+    staged_gds = tmp_path / 'integration-data/A01/core.gds'
+    staged_gds.write_bytes(gds(coordinate=25))
+    state = json.loads((new_run / 'state.json').read_text())
+    state['staged_hashes'] = workflow.snapshot(tmp_path / 'integration-data')
+    (new_run / 'state.json').write_text(json.dumps(state))
+    assert again('build') == 0
+    changed = json.loads((new_run / 'chips/chip/status.json').read_text())
+    assert changed['fingerprint'] != original['fingerprint']
+    assert (tmp_path / 'order').read_text().splitlines().count('integrate') == 3
+
+    # Force a check in another new run: integration must produce that run's inputs.
+    layout.write_bytes(gds(coordinate=25))
+    forced_run = tmp_path / 'forced-run'
+    def forced(action):
+        return main([action, '--config', str(config_path), '--run', str(forced_run), '--force-checks'])
+    assert forced('prepare') == 0
+    assert forced('stage') == 0
+    assert forced('build') == 0
+    assert (forced_run / 'integrated/chip.gds').is_file()
+    assert json.loads((forced_run / 'chips/chip/status.json').read_text())['source_run'] == str(forced_run)
+    assert (tmp_path / 'order').read_text().splitlines().count('integrate') == 4
+
+
+def test_project_checks_reuse_timestamp_only_gds_rewrites(tmp_path, monkeypatch):
+    from test_layout_hash import gds
+    from chipathon2026_integration import workflow, lvs
+    from chipathon2026_integration.staging_checks import validate_projects
+    staging = tmp_path / 'staging'
+    root = staging / 'A01'
+    root.mkdir(parents=True)
+    (root / 'info.yaml').write_text('project: {lvs_config: lvs.json}\npins: []\n')
+    config_file = root / 'lvs.json'
+    config_file.write_text(json.dumps({'TOP_LAYOUT': 'cell', 'LAYOUT_FILE': 'core.gds'}))
+    layout = root / 'core.gds'
+    layout.write_bytes(gds())
+    modified = tmp_path / 'staged-project-configs/A01'
+    modified.mkdir(parents=True)
+    (modified / 'lvs_config.json').write_bytes(config_file.read_bytes())
+    monkeypatch.setattr(lvs, 'resolve_project_data', lambda *args:
+        (root / 'info.yaml', config_file, layout))
+    report = tmp_path / 'staging.report'
+    report.write_text(f'Data root: {staging}\nA01: staged\n  GDS saved: core.gds\n')
+    phases = []
+    monkeypatch.setattr(workflow, 'commands', lambda config, phase, *args: phases.append(phase))
+    config = {'chips': [], '_jobs': 1, 'commands': {'staging_audit': [['audit']],
+              'project_drc': [['drc']], 'project_lvs': [['lvs', '--config', '{project_lvs_config}']]}}
+    state = {'steps': {}}
+    validate_projects(config, staging, tmp_path, state, {}, report)
+    assert phases == ['staging_audit', 'project_drc', 'project_lvs']
+    phases.clear()
+    layout.write_bytes(gds(timestamp=2))
+    validate_projects(config, staging, tmp_path, state, {}, report)
+    assert phases == ['staging_audit']
+    assert state['project_checks']['A01']['drc_reused']
+    assert state['project_checks']['A01']['lvs_reused']
+    phases.clear()
+    layout.write_bytes(gds(coordinate=100))
+    validate_projects(config, staging, tmp_path, state, {}, report)
+    assert phases == ['staging_audit', 'project_drc', 'project_lvs']

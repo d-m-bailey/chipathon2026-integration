@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import yaml
@@ -21,6 +22,7 @@ import yaml
 from .errors import IntegrationError
 from .fullchip import load_chip_request
 from .paths import REPOSITORY_ROOT
+from .layout_hash import content_sha256, layout_sha256
 from .block_data import BLOCK_DATA_PATH, BLOCK_VARIANTS, load_block_variants
 
 
@@ -429,11 +431,13 @@ def chip_fingerprint(chip, config, staging, state):
     for team in chip['projects']:
         try:
             _, _, gds = resolve_project_data(staging, team)
-            layouts[team] = hashlib.sha256(gds.read_bytes()).hexdigest()
+            layouts[team] = layout_sha256(gds)
         except (IntegrationError, OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as exc:
             layouts[team] = {'error': str(exc)}
-    inputs = {'gds': layouts,
-              'files': {name: digest for name, digest in state['staged_hashes'].items()
+    inputs = {'version': 2, 'gds': layouts,
+              'files': {name: content_sha256(staging / name)
+                        if Path(name).suffix.lower() in ('.gds', '.gdsii') else digest
+                        for name, digest in state['staged_hashes'].items()
                         if name.split('/')[0] in chip['projects']},
               'chip': hashlib.sha256(Path(chip['config']).read_bytes()).hexdigest(),
               'base_chip': hashlib.sha256(Path(chip['base_chip']).read_bytes()).hexdigest(),
@@ -442,6 +446,60 @@ def chip_fingerprint(chip, config, staging, state):
                            ('integrate', 'top_drc', 'top_lvs')},
               'tools': state.get('lvs_tool_revisions', {})}
     return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest(), inputs
+
+
+def chip_artifacts(config, chip, values, run, state):
+    """Track retained outputs/logs so a cross-run hit never refers to lost data."""
+    local = {**values, 'chip': chip['name'], 'chip_config': chip['config'],
+             'base_chip': chip['base_chip']}
+    paths = set()
+    for phase in ('integrate', 'top_drc', 'top_lvs'):
+        for template in config['commands'].get(phase, []):
+            argv = [arg.format_map(local) for arg in template]
+            for flag in ('--output-root', '--lvs-output-root', '--output'):
+                if flag in argv:
+                    root = Path(argv[argv.index(flag) + 1])
+                    if not root.is_absolute():
+                        root = Path(config['_cwd']) / root
+                    if root.is_dir():
+                        found = [path for path in root.rglob('*') if path.is_file()]
+                        if flag == '--output-root' and any(Path(arg).name == 'chipathon-fullchip' for arg in argv):
+                            found = [path for path in found if path.relative_to(root).parts[0].startswith(
+                                (chip['name'] + '_', chip['name'] + '.'))]
+                            if '--lvs-output-root' not in argv and (root / 'lvs').is_dir():
+                                found.extend(path for path in (root / 'lvs').rglob('*') if path.is_file())
+                        paths.update(found)
+                    elif root.is_file():
+                        paths.add(root)
+        for key, step in state['steps'].items():
+            if key.startswith(f'{phase}-{chip["name"]}--') and step.get('log'):
+                paths.add(Path(step['log']))
+    return {str(path.resolve()): content_sha256(path) for path in sorted(paths) if path.is_file()}
+
+
+def save_shared_chip(path, record):
+    """Publish atomically even when independent runs finish the same chip."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, suffix='.tmp', delete=False) as output:
+            temporary = Path(output.name)
+            json.dump(record, output, indent=2)
+            output.write('\n')
+        temporary.replace(path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def chip_artifacts_intact(record):
+    if 'artifacts' not in record:
+        return False
+    try:
+        return all(Path(name).is_file() and content_sha256(Path(name)) == digest
+                   for name, digest in record['artifacts'].items())
+    except OSError:
+        return False
 
 
 def print_build_summary(config, state):
@@ -717,10 +775,25 @@ def execute(args) -> None:
                 teams.add(owner)
             affected = []
             chip_records = state.setdefault('chip_checks', {})
+            chip_shared = (staging.parent / '.chipathon-chip-cache' /
+                           hashlib.sha256(str(staging.resolve()).encode()).hexdigest())
             for chip in config['chips']:
                 name = chip['name']
                 fingerprint, inputs = chip_fingerprint(chip, config, staging, state)
                 previous = chip_records.get(name, {})
+                shared_path = chip_shared / name / f'{fingerprint}.json'
+                if (previous.get('fingerprint') != fingerprint or
+                        (previous.get('status') == 'pass' and not chip_artifacts_intact(previous))):
+                    try:
+                        shared = json.loads(shared_path.read_text())
+                    except (OSError, ValueError):
+                        shared = {}
+                    if (isinstance(shared, dict) and shared.get('fingerprint') == fingerprint and shared.get('status') == 'pass'
+                            and chip_artifacts_intact(shared)):
+                        previous = shared
+                        print(f'{name}: reusing chip results from {shared.get("source_run", "shared cache")}')
+                    elif previous.get('fingerprint') == fingerprint:
+                        previous = {}
                 if previous.get('fingerprint') != fingerprint:
                     for key in list(state['steps']):
                         if any(key.startswith(f'{phase}-{name}--') for phase in
@@ -732,6 +805,13 @@ def execute(args) -> None:
                 else:
                     # Staging invalidation can remove records for unchanged chips.
                     state['steps'].update(previous.get('steps', {}))
+                chip_records[name] = previous
+                if config.get('_force_checks'):
+                    for key in list(state['steps']):
+                        if any(key.startswith(f'{phase}-{name}--') for phase in
+                               (('integrate', 'top_drc', 'top_lvs') if previous.get('source_run') != str(run)
+                                else ('top_drc', 'top_lvs'))):
+                            state['steps'].pop(key)
                 if any(chip_outcome(config, state, name, phase) != 'pass'
                        for phase in ('integrate', 'top_drc', 'top_lvs')):
                     affected.append(chip)
@@ -763,6 +843,9 @@ def execute(args) -> None:
                     record['steps'] = {key: value for key, value in state['steps'].items()
                                        if any(key.startswith(f'{phase}-{name}--') for phase in
                                               ('integrate', 'top_drc', 'top_lvs'))}
+                    if record['status'] == 'pass':
+                        record['source_run'] = str(run)
+                        record['artifacts'] = chip_artifacts(config, chip, values, run, state)
                     save(run / 'chips' / name / 'status.json', record)
                     save(state_path, state)
             def task(chip, phases, display, team=None):
@@ -810,10 +893,14 @@ def execute(args) -> None:
             finally:
                 display.finish(show_results=False)
                 print_build_summary(config, state)
-            if build_errors:
-                raise ValueError('Build tasks failed: ' + '; '.join(build_errors))
             if snapshot(staging) != state['staged_hashes']:
                 raise ValueError('A command modified staged inputs; results cannot be accepted')
+            for chip in affected:
+                record = chip_records[chip['name']]
+                if record.get('status') == 'pass':
+                    save_shared_chip(chip_shared / chip['name'] / f'{record["fingerprint"]}.json', record)
+            if build_errors:
+                raise ValueError('Build tasks failed:\n' + '\n'.join(f'  {error}' for error in build_errors))
             state['status'] = 'pass'
             save(state_path, state)
     finally:
