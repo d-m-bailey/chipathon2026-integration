@@ -10,6 +10,7 @@ import shutil
 from pathlib import Path
 import sys
 import threading
+import time
 import xml.etree.ElementTree as ET
 
 from .errors import IntegrationError
@@ -103,9 +104,10 @@ def lvs_input_fingerprint(staging, team, modified, generated, project_files, run
 
 
 class Display:
-    def __init__(self, teams, mode='auto', jobs=4, chips=None):
+    def __init__(self, teams, mode='auto', jobs=4, chips=None, active_statuses=None):
         self.rows = dict.fromkeys(teams)
         self.chips = chips
+        self.active_statuses = active_statuses or ('auditing', 'drc checking', 'lvs checking')
         self.lock = threading.Lock()
         self.drawn = False
         self.emitted = {}
@@ -114,29 +116,71 @@ class Display:
         self.width = max(1, shutil.get_terminal_size(fallback=(80, 24)).columns - 1)
         self.terminal = mode == 'tty' or (mode == 'auto' and sys.stdout.isatty())
         self.finished = False
+        self.started = {}
+        self.active = {}
+        self.stop_refresh = threading.Event()
+        self.refresh_thread = None
+
+    def start(self):
+        """Refresh idle subprocess progress without waiting for new output."""
+        if self.refresh_thread is None:
+            self.refresh_thread = threading.Thread(target=self._refresh_loop, daemon=True)
+            self.refresh_thread.start()
+
+    def _refresh_loop(self):
+        while not self.stop_refresh.wait(60):
+            self.refresh()
+
+    def _render(self, team, slot):
+        status = self.rows[team]
+        line = f'{team} [{status}]'
+        if team in self.active:
+            minutes = int(max(0, time.monotonic() - self.started[team]) // 60)
+            line += f' elapsed {minutes // 60:02}:{minutes % 60:02}'
+        if self.terminal:
+            if not self.drawn:
+                sys.stdout.write('\r\n' * self.slots)
+                self.drawn = True
+            distance = self.slots - slot
+            visible = line if team in self.active else ''
+            sys.stdout.write(f'\033[{distance}F\033[2K' + visible[:self.width]
+                             + f'\033[{distance}E')
+        elif self.emitted.get(team) != line:
+            print(line)
+            self.emitted[team] = line
+
+    def refresh(self):
+        with self.lock:
+            if self.finished:
+                return
+            for team, slot in self.active.items():
+                self._render(team, slot)
+            sys.stdout.flush()
 
     def update(self, team, status):
         with self.lock:
+            if self.finished:
+                return
             self.rows[team] = status
-            if self.terminal:
-                if not self.drawn:
-                    sys.stdout.write('\r\n' * self.slots)
-                    self.drawn = True
-                worker = threading.get_ident()
-                if worker not in self.workers:
-                    self.workers[worker] = len(self.workers)
-                slot = self.workers[worker]
-                distance = self.slots - slot
-                line = f'{team} [{status}]' if status in ('auditing', 'drc checking', 'lvs checking') else ''
-                # Each pool worker owns one reusable row; clear it before writing.
-                sys.stdout.write(f'\033[{distance}F\033[2K' + line[:self.width]
-                                 + f'\033[{distance}E')
-            elif self.emitted.get(team) != status:
-                print(f'{team} [{status}]')
-                self.emitted[team] = status
+            worker = threading.get_ident()
+            if worker not in self.workers:
+                self.workers[worker] = len(self.workers)
+            slot = self.workers[worker]
+            if status in self.active_statuses:
+                self.started.setdefault(team, time.monotonic())
+                # A worker can move directly to another project (including cache hits).
+                self.active = {name: index for name, index in self.active.items()
+                               if index != slot}
+                self.active[team] = slot
+            else:
+                self.active.pop(team, None)
+            self._render(team, slot)
             sys.stdout.flush()
 
-    def finish(self):
+    def finish(self, show_results=True):
+        self.stop_refresh.set()
+        if self.refresh_thread is not None:
+            self.refresh_thread.join()
         with self.lock:
             if self.finished:
                 return
@@ -151,7 +195,7 @@ class Display:
             groups = [(None, self.rows)] if self.chips is None else [
                 (chip['name'], set(chip['projects']) & self.rows.keys())
                 for chip in self.chips]
-            for chip, teams in groups:
+            for chip, teams in groups if show_results else []:
                 if chip is not None:
                     sys.stdout.write(f'{prefix}Chip {chip}:' + ending)
                 for team in sorted(teams):
@@ -447,6 +491,7 @@ def validate_projects(config, staging, run, state, values, report):
         # Audit passed: DRC/LVS outcomes remain visible but do not gate assembly.
         return True
 
+    display.start()
     try:
         with ThreadPoolExecutor(max_workers=jobs) as executor:
             results = list(executor.map(check, records))

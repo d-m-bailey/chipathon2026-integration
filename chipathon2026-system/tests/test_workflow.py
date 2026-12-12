@@ -895,7 +895,7 @@ def test_progress_dumb_terminal_uses_only_changed_status_lines(monkeypatch):
     display.update('A01', 'auditing')
     display.update('B02', 'auditing')
     display.update('A01', 'passed')
-    assert terminal.getvalue().splitlines() == ['A01 [auditing]', 'B02 [auditing]', 'A01 [passed]']
+    assert terminal.getvalue().splitlines() == ['A01 [auditing] elapsed 00:00', 'B02 [auditing] elapsed 00:00', 'A01 [passed]']
     assert '\033' not in terminal.getvalue()
 
 
@@ -1575,3 +1575,112 @@ def test_skip_all_preserves_prior_approvals_and_skips_previews(tmp_path, monkeyp
     assert selection['decisions']['B02'] == {'mode': 'skip_all', 'files': []}
     assert selection['decisions']['C03'] == {'mode': 'skip_all', 'files': []}
     assert json.loads((run / 'selection.json').read_text()) == selection
+
+
+def test_build_output_is_logged_and_summary_groups_chip_results(tmp_path, capsys):
+    run, invoke = setup(tmp_path)
+    config_path = tmp_path / 'workflow.yaml'
+    config = yaml.safe_load(config_path.read_text())
+    second = yaml.safe_load((tmp_path / 'chip.yaml').read_text())
+    second['chip']['name'] = 'other'
+    (tmp_path / 'other.yaml').write_text(yaml.safe_dump(second))
+    config['chips'].append({'config': 'other.yaml'})
+    for phase in ('integrate', 'top_drc', 'top_lvs'):
+        config['commands'][phase] = [[sys.executable, '-c',
+            'import sys; print("PRIVATE-OUTPUT", sys.argv[1]); '
+            'print("PRIVATE-ERROR", file=sys.stderr)', '{chip}']]
+    config_path.write_text(yaml.safe_dump(config))
+    assert invoke('prepare') == 0
+    (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml']}))
+    assert invoke('stage') == 0
+    capsys.readouterr()
+    assert invoke('build') == 0
+    output = capsys.readouterr().out
+    assert 'PRIVATE-OUTPUT' not in output and 'PRIVATE-ERROR' not in output
+    assert 'chip [integrating]' in output and 'other [lvs checking]' in output
+    summary = output.split('Build summary:')[1]
+    assert summary.splitlines()[:5] == [
+        '', 'Chip chip: DRC pass; LVS pass', '  A01 [passed]',
+        'Chip other: DRC pass; LVS pass', '  A01 [passed]']
+    for chip in ('chip', 'other'):
+        for phase in ('integrate', 'top_drc', 'top_lvs'):
+            log = (run / f'{phase}-{chip}--0.log').read_text()
+            assert f'PRIVATE-OUTPUT {chip}' in log and 'PRIVATE-ERROR' in log
+    # Resumed commands keep their logs and still report cached chip outcomes.
+    assert invoke('build') == 0
+    assert 'Chip other: DRC pass; LVS pass' in capsys.readouterr().out
+
+
+def test_build_failure_prints_summary_and_skipped_checks(tmp_path, capsys):
+    run, invoke = setup(tmp_path)
+    config_path = tmp_path / 'workflow.yaml'
+    config = yaml.safe_load(config_path.read_text())
+    config['commands']['top_drc'] = [[sys.executable, '-c',
+        'print("PRIVATE-FAILURE"); raise SystemExit(3)']]
+    config_path.write_text(yaml.safe_dump(config))
+    assert invoke('prepare') == 0
+    (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml']}))
+    assert invoke('stage') == 0
+    capsys.readouterr()
+    assert invoke('build') == 1
+    output = capsys.readouterr().out
+    assert 'PRIVATE-FAILURE' not in output
+    assert 'Chip chip: DRC fail; LVS not run\n  A01 [passed]' in output
+    assert 'top_lvs' not in (tmp_path / 'order').read_text()
+    assert 'PRIVATE-FAILURE' in (run / 'top_drc-chip--0.log').read_text()
+
+
+def test_worker_elapsed_refresh_and_slot_reuse(monkeypatch):
+    import io
+    from chipathon2026_integration import staging_checks
+    for mode in ('plain', 'tty'):
+        for first_status in ('auditing', 'integrating'):
+            output = io.StringIO()
+            monkeypatch.setattr(sys, 'stdout', output)
+            now = [10.0]
+            monkeypatch.setattr(staging_checks.time, 'monotonic', lambda: now[0])
+            display = staging_checks.Display(['A01', 'B02'], mode=mode, jobs=1,
+                active_statuses=('auditing', 'integrating', 'drc checking'))
+            display.update('A01', first_status)
+            assert 'elapsed 00:00' in output.getvalue()
+            now[0] += 60
+            display.refresh()
+            assert f'A01 [{first_status}] elapsed 00:01' in output.getvalue()
+            display.update('A01', 'drc checking')
+            assert 'A01 [drc checking] elapsed 00:01' in output.getvalue()
+            now[0] += 3600
+            display.refresh()
+            assert 'elapsed 01:01' in output.getvalue()
+            display.update('A01', 'passed')
+            display.update('B02', first_status)
+            start = len(output.getvalue())
+            now[0] += 60
+            display.refresh()
+            refreshed = output.getvalue()[start:]
+            assert 'B02' in refreshed and 'elapsed 00:01' in refreshed
+            assert 'A01' not in refreshed
+            display.finish()
+            finished = output.getvalue()
+            display.refresh()
+            assert output.getvalue() == finished
+
+
+def test_worker_timer_refreshes_every_minute_and_stops(monkeypatch):
+    from chipathon2026_integration.staging_checks import Display
+    display = Display(['chip'], mode='plain')
+    waits = []
+    refreshes = []
+    class Stop:
+        def wait(self, seconds):
+            waits.append(seconds)
+            return len(waits) > 1
+    display.stop_refresh = Stop()
+    monkeypatch.setattr(display, 'refresh', lambda: refreshes.append(True))
+    display._refresh_loop()
+    assert waits == [60, 60]
+    assert refreshes == [True]
+    # Real shutdown wakes the timer immediately instead of waiting a minute.
+    real = Display([], mode='plain')
+    real.start()
+    real.finish()
+    assert not real.refresh_thread.is_alive()

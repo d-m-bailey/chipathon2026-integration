@@ -410,6 +410,29 @@ def update_workflow_lvs(config, run, state, values):
         save(run / 'state.json', state)
 
 
+def print_build_summary(config, state):
+    """Report top-level checks separately from staged project checks."""
+    def outcome(chip, phase):
+        templates = config['commands'].get(phase, [])
+        steps = [state['steps'].get(f'{phase}-{chip}--{index}', {})
+                 for index in range(len(templates))]
+        if any(step.get('status') == 'fail' for step in steps):
+            return 'fail'
+        if any(step.get('status') == 'running' for step in steps):
+            return 'error'
+        if steps and all(step.get('returncode') == 0 for step in steps):
+            return 'pass'
+        return 'not run'
+
+    print('Build summary:')
+    for chip in config['chips']:
+        print(f'Chip {chip["name"]}: DRC {outcome(chip["name"], "top_drc")}; '
+              f'LVS {outcome(chip["name"], "top_lvs")}')
+        for team in sorted(chip['projects']):
+            status = state.get('project_checks', {}).get(team, {}).get('status', 'not checked')
+            print(f'  {team} [{status}]')
+
+
 def parallel_tasks(tasks, jobs):
     with ThreadPoolExecutor(max_workers=jobs) as executor:
         futures = [executor.submit(task) for task in tasks]
@@ -682,7 +705,7 @@ def execute(args) -> None:
             if not affected:
                 print('No configured chips are affected; no integration or DRC/LVS required.')
             integration_locks = {}
-            def task(chip, phases, team=None):
+            def task(chip, phases, display, team=None):
                 local = {**values, 'chip': chip['name'], 'chip_config': chip['config'],
                          'base_chip': chip['base_chip']}
                 if team is not None:
@@ -701,13 +724,32 @@ def execute(args) -> None:
                         lock.acquire()
                     try:
                         for phase in phases:
-                            commands(config, phase, local, run, state)
+                            label = {'integrate': 'integrating', 'top_drc': 'drc checking',
+                                     'top_lvs': 'lvs checking'}[phase]
+                            display.update(chip['name'], label)
+                            commands({**config, '_quiet': True}, phase, local, run, state)
+                        display.update(chip['name'], 'completed')
+                    except BaseException:
+                        display.update(chip['name'], 'failed')
+                        raise
                     finally:
                         for lock in reversed(locks):
                             lock.release()
                 return run_task
-            parallel_tasks([task(chip, ['integrate']) for chip in affected], jobs)
-            parallel_tasks([task(chip, ['top_drc', 'top_lvs']) for chip in affected], jobs)
+            from .staging_checks import Display
+            try:
+                for phases in (['integrate'], ['top_drc', 'top_lvs']):
+                    display = Display([chip['name'] for chip in affected],
+                                      config.get('_progress', config.get('progress', 'auto')),
+                                      jobs=jobs,
+                                      active_statuses=('integrating', 'drc checking', 'lvs checking'))
+                    display.start()
+                    try:
+                        parallel_tasks([task(chip, phases, display) for chip in affected], jobs)
+                    finally:
+                        display.finish(show_results=False)
+            finally:
+                print_build_summary(config, state)
             if snapshot(staging) != state['staged_hashes']:
                 raise ValueError('A command modified staged inputs; results cannot be accepted')
             state['status'] = 'pass'
@@ -721,7 +763,7 @@ def main(argv=None) -> int:
     parser.add_argument('action', choices=['prepare', 'stage', 'build'])
     parser.add_argument('--config', required=True, type=Path)
     parser.add_argument('--run', required=True, type=Path)
-    parser.add_argument('--progress', choices=['auto', 'tty', 'plain'], help='staging progress rendering (default: auto)')
+    parser.add_argument('--progress', choices=['auto', 'tty', 'plain'], help='staging/build progress rendering (default: auto)')
     parser.add_argument('--force-checks', action='store_true', help='rerun cached staging audits and DRC')
     parser.add_argument('--jobs', type=int, help='parallel build tasks (default: workflow jobs, or 4)')
     parser.add_argument('--interactive', action='store_true', help='review project choices even when a selection file is populated')

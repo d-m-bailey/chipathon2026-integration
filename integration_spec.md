@@ -3213,3 +3213,26 @@ DRC failure. Reused failures have the same nonblocking behavior. Audit failures
 still block integration and skip that project's DRC/LVS. This supersedes earlier
 requirements that any staged check failure blocks integration. Assembly and
 top-level check failures retain their existing failure behavior.
+
+
+Concurrent build tasks retain subprocess stdout and stderr in separate
+per-command, per-chip logs under the run directory; do not stream their output
+to the shared display. Show reusable live worker rows, bounded by jobs and the
+number of chip tasks, with chip identity and integrating, DRC or LVS checking
+status. Use the same auto/tty/plain rendering and row clearing as staging.
+After build task phases finish or fail, clear the live rows and print a build
+summary grouped by chip in workflow configuration order. Each chip header
+includes top-level DRC and LVS status (pass, fail, error or not run), followed
+by its projects sorted by name, indented two spaces, with their staged check
+statuses. Include cached results; do not label skipped checks as passing.
+Keep existing phase ordering, caching and failure propagation.
+
+
+Active project and chip worker rows include elapsed runtime in HH:MM format,
+measured with a monotonic clock from the worker's first active status for that
+project/chip task. Preserve elapsed time across status changes within the task;
+reset it when a worker starts a different project/chip. Refresh active rows
+every 60 seconds even when subprocesses produce no output. TTY output updates
+in place; plain output emits updated elapsed lines without escape sequences
+and suppresses identical lines. Stop refreshing completed workers and shut down
+the refresh timer before clearing rows and printing final summaries.

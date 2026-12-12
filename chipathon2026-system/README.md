@@ -868,3 +868,15 @@ Staged audit errors block integration/build. Project DRC and standalone LVS
 failures remain visible in status reports and caches but do not block assembly.
 This also applies to reused DRC/LVS failures. Top-level check failures retain
 their existing failure behavior.
+
+Concurrent build commands write their full stdout/stderr to per-chip command
+logs in the run directory (for example `integrate-<chip>--0.log` and
+`top_drc-<chip>--0.log`). Live worker rows show chip progress instead of merged
+subprocess output. `--progress auto|tty|plain` also controls build rendering.
+The final build summary shows each chip's top-level DRC/LVS results and its
+sorted, indented project statuses, including when a build command fails.
+
+Active project and chip worker rows show elapsed `HH:MM`, refreshed every minute
+even while a command is silent. Runtime continues across statuses within a task
+and starts over for the next task. Plain progress emits a new elapsed line each
+minute; terminal progress updates the existing row.
