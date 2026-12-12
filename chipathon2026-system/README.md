@@ -859,3 +859,7 @@ want to rerun against changed tools/rules or regenerate logs.
 Stage file review and copying cover only projects referenced by the workflow's
 chip YAMLs, including their associated export documents. Unrelated staged files
 remain untouched. Preparation still downloads and audits all repo-list projects.
+
+During stage review, choose `a` to skip the current and all remaining project
+updates without further previews or prompts. Earlier approved changes still
+apply, then staged validation continues. Choose `q` to cancel instead.

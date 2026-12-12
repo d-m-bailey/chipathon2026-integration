@@ -1533,3 +1533,47 @@ def test_final_stage_results_grouped_by_chip(monkeypatch):
             'Chip first:', '  A01 [audit error]', '  B02 [drc fail; lvs fail]']
         display.finish()
         assert output.getvalue()[start:] == final
+
+
+def test_skip_all_updates_continues_staged_validation(tmp_path, monkeypatch):
+    from chipathon2026_integration import workflow
+    run, invoke = setup(tmp_path)
+    staging = tmp_path / 'integration-data/A01'
+    staging.mkdir(parents=True)
+    (staging / 'info.yaml').write_text('current staged data')
+    assert invoke('prepare') == 0
+    prompts = []
+    def answer(prompt):
+        prompts.append(prompt)
+        return 'a'
+    monkeypatch.setattr('builtins.input', answer)
+    validations = []
+    monkeypatch.setattr(workflow, 'audit_staging', lambda *args: validations.append(True))
+    assert invoke('stage') == 0
+    assert len(prompts) == 1
+    assert validations == [True]
+    assert (staging / 'info.yaml').read_text() == 'current staged data'
+    selection = json.loads((run / 'selection.json').read_text())
+    assert selection['skip_all'] is True
+    assert selection['files'] == []
+    assert selection['decisions']['A01']['mode'] == 'skip_all'
+    assert (run / 'selection-1.json').is_file()
+
+
+def test_skip_all_preserves_prior_approvals_and_skips_previews(tmp_path, monkeypatch):
+    from chipathon2026_integration import workflow
+    run = tmp_path / 'run'
+    run.mkdir()
+    names = ['A01/info.yaml', 'B02/info.yaml', 'C03/info.yaml']
+    state = {'changes': {name: {'candidate': 'new', 'staged': 'old'} for name in names},
+             'baseline': {}, 'repository_updates': {}}
+    answers = iter(['r', 'y', 'a'])
+    monkeypatch.setattr('builtins.input', lambda _: next(answers))
+    previews = []
+    monkeypatch.setattr(workflow, '_show_file_diff', lambda name, *_: previews.append(name))
+    selection = workflow.interactive_selection(state, tmp_path / 'data', tmp_path / 'staging', run)
+    assert selection['files'] == ['A01/info.yaml']
+    assert previews == names[:2]
+    assert selection['decisions']['B02'] == {'mode': 'skip_all', 'files': []}
+    assert selection['decisions']['C03'] == {'mode': 'skip_all', 'files': []}
+    assert json.loads((run / 'selection.json').read_text()) == selection

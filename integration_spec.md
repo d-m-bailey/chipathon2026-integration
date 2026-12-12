@@ -2867,8 +2867,11 @@ plus staged/downloaded differences. Bound each text diff preview to the first
 Do not compute a full-file diff before applying these limits. If either input
 or output is truncated, show an explicit truncation notice; full files remain
 available for review and staging copies the complete approved files.
-Offer skip, replace, merge, individual
-file selection, and quit. Replace approves all reviewed project changes,
+Offer skip, skip all remaining updates, replace, merge, individual
+file selection, and quit. Skip all (`a`) skips the current and all remaining
+projects without further diff previews or prompts, retaining earlier approved
+selections. Persist the skipped decisions and continue normal staged validation
+with current staged files plus any earlier approved changes; it is not quit. Replace approves all reviewed project changes,
 including deletions. Merge approves candidate copies, preserves staged-only
 files, and defaults to retaining existing `lvs_config.json` or the downloaded
 manifest's configured LVS path. Allow additional files to be preserved.

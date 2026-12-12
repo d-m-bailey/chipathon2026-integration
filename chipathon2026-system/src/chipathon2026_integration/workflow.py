@@ -193,7 +193,11 @@ def interactive_selection(state: dict, data: Path, staging: Path, run: Path) -> 
                 owner = matches[0]
         groups.setdefault(owner, []).append(name)
     selection = {'files': [], 'decisions': {}}
+    skip_remaining = False
     for team, paths in groups.items():
+        if skip_remaining:
+            selection['decisions'][team] = {'mode': 'skip_all', 'files': []}
+            continue
         update = updates.get(team, {})
         print(f'\nProject {team}: {update.get("repository", "repository unknown")}')
         print(f'Last repo update: {update.get("commit_date", "unknown")} '
@@ -201,12 +205,19 @@ def interactive_selection(state: dict, data: Path, staging: Path, run: Path) -> 
         for name in paths:
             _show_file_diff(name, data, staging)
         while True:
-            mode = input('Skip, replace project, merge, select files, or quit? [s/r/m/f/q] ').strip().casefold() or 's'
-            if mode in ('s', 'r', 'm', 'f', 'q'):
+            mode = input('Skip, skip all remaining updates, replace project, merge, select files, or quit? [s/a/r/m/f/q] ').strip().casefold() or 's'
+            if mode in ('s', 'a', 'r', 'm', 'f', 'q'):
                 break
         if mode == 'q':
             print('Cancelled; staging unchanged.')
             return {'files': [], 'decisions': {}, 'cancelled': True}
+        if mode == 'a':
+            skip_remaining = True
+            selection['skip_all'] = True
+            selection['decisions'][team] = {'mode': 'skip_all', 'files': []}
+            print('Skipping remaining updates; continuing with current staged data '
+                  'and any previously approved changes.')
+            continue
         chosen = []
         if mode == 'r':
             chosen = paths.copy()
