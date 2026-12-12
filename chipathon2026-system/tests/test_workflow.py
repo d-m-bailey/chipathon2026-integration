@@ -1529,7 +1529,7 @@ def test_final_stage_results_grouped_by_chip(monkeypatch):
         final = output.getvalue()[start:]
         clean = final.replace('\r', '').replace('\033[2K', '').replace('\033[1F', '')
         assert clean.strip().splitlines() == [
-            'Chip second:', 'A01 [audit error]', 'C03 [passed]',
-            'Chip first:', 'A01 [audit error]', 'B02 [drc fail; lvs fail]']
+            'Chip second:', '  A01 [audit error]', '  C03 [passed]',
+            'Chip first:', '  A01 [audit error]', '  B02 [drc fail; lvs fail]']
         display.finish()
         assert output.getvalue()[start:] == final

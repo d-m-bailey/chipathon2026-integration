@@ -3049,7 +3049,7 @@ in-place rendering on TTYs and plain transitions for redirected output. No
 TERM capability condition is required. Plain output suppresses identical
 status transitions. Final staged validation results are grouped by chip in workflow configuration
 order, with a chip-name header followed by project names and their final
-statuses sorted by project name. A project referenced by multiple chips appears
+statuses sorted by project name and indented two spaces beneath the header. A project referenced by multiple chips appears
 under each chip, while validation still runs once per project.
 
 Staged project DRC uses the GDS path returned by integration's shared

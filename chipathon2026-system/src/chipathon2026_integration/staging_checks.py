@@ -157,7 +157,8 @@ class Display:
                 for team in sorted(teams):
                     status = self.rows[team]
                     if status is not None:
-                        sys.stdout.write(f'{prefix}{team} [{status}]' + ending)
+                        indent = '  ' if chip is not None else ''
+                        sys.stdout.write(f'{prefix}{indent}{team} [{status}]' + ending)
             sys.stdout.flush()
 
 
