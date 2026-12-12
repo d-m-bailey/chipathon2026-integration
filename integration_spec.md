@@ -3203,3 +3203,13 @@ Persist results under the staging sibling `.chipathon-lvs-cache`, scoped by
 staging-root hash and project. Preserve original log paths when reusing a
 result. `--force-checks` reruns both checks. This supersedes the earlier broad
 LVS fingerprint and saved-log-invalidation rules.
+
+
+Staged validation gates integration/build only on audit errors. Project DRC
+violations, DRC execution errors and standalone LVS failures remain recorded,
+cached and displayed, but do not fail staging or prevent build from assembling
+chips. Run both checks after a successful audit as before, including LVS after
+DRC failure. Reused failures have the same nonblocking behavior. Audit failures
+still block integration and skip that project's DRC/LVS. This supersedes earlier
+requirements that any staged check failure blocks integration. Assembly and
+top-level check failures retain their existing failure behavior.

@@ -863,3 +863,8 @@ remain untouched. Preparation still downloads and audits all repo-list projects.
 During stage review, choose `a` to skip the current and all remaining project
 updates without further previews or prompts. Earlier approved changes still
 apply, then staged validation continues. Choose `q` to cancel instead.
+
+Staged audit errors block integration/build. Project DRC and standalone LVS
+failures remain visible in status reports and caches but do not block assembly.
+This also applies to reused DRC/LVS failures. Top-level check failures retain
+their existing failure behavior.

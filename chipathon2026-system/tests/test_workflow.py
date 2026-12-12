@@ -60,7 +60,7 @@ def test_staged_hash_guard(tmp_path):
     assert (tmp_path / 'order').read_text().splitlines() == ['download', 'audit', 'audit', 'project_drc', 'project_lvs']
 
 
-def test_failure_stops_top_checks(tmp_path):
+def test_project_lvs_failure_does_not_block_build(tmp_path):
     run, invoke = setup(tmp_path)
     config = tmp_path / 'workflow.yaml'
     value = yaml.safe_load(config.read_text())
@@ -68,11 +68,15 @@ def test_failure_stops_top_checks(tmp_path):
     config.write_text(yaml.safe_dump(value))
     assert invoke('prepare') == 0
     (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml']}))
-    assert invoke('stage') == 1
-    assert invoke('build') == 1
-    assert 'top_drc' not in (tmp_path / 'order').read_text()
+    assert invoke('stage') == 0
+    assert invoke('build') == 0
+    assert 'top_drc' in (tmp_path / 'order').read_text()
     state = json.loads((run / 'state.json').read_text())
     assert state['steps']['project_lvs-chip-A01-0']['returncode'] == 7
+
+    status = json.loads((run / 'projects/A01/status.json').read_text())
+    assert status['lvs'] == 'fail'
+    assert status['status'] == 'lvs fail'
 
 
 def test_incremental_reuses_only_intact_files(tmp_path, monkeypatch):
@@ -754,16 +758,16 @@ def test_stage_records_drc_failure_and_reuses_it_without_rerun(tmp_path):
     path.write_text(yaml.safe_dump(config))
     assert invoke('prepare') == 0
     (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml']}))
-    assert invoke('stage') == 1
+    assert invoke('stage') == 0
     status = json.loads((run / 'projects/A01/status.json').read_text())
     assert status['audit'] == 'pass'
     assert status['drc'] == 'error'
     assert status['status'] == 'drc error'
     log = run / 'project_drc-chip-A01-0.log'
     previous = log.stat().st_mtime_ns
-    assert invoke('build') == 1
+    assert invoke('build') == 0
     assert log.stat().st_mtime_ns == previous
-    assert 'integrate' not in (tmp_path / 'order').read_text()
+    assert 'integrate' in (tmp_path / 'order').read_text()
 
 
 def test_project_status_display_repaints_terminal(monkeypatch):
@@ -822,9 +826,7 @@ def test_staging_cache_rechecks_only_needed_phase_and_missing_artifacts(tmp_path
     validate_projects(config, staging, tmp_path, state, values, report)
     assert calls == ['staging_audit', 'project_drc', 'staging_audit']
     (tmp_path / 'drc/drc.lyrdb').unlink()
-    import pytest
-    with pytest.raises(ValueError, match='checks failed'):
-        validate_projects(config, staging, tmp_path, state, values, report)
+    validate_projects(config, staging, tmp_path, state, values, report)
     assert state['project_checks']['A01']['drc'] == 'error'
     assert len(calls) == 3  # Missing marker DB does not rerun unchanged GDS.
     config['_force_checks'] = True
@@ -1038,9 +1040,7 @@ def test_matching_run_drc_cache_is_not_overridden_by_stale_shared_cache(tmp_path
     phases = []
     monkeypatch.setattr(workflow, 'commands', lambda config, phase, *args: phases.append(phase))
     config = {'chips': [], '_jobs': 1, 'commands': {'staging_audit': [['audit']], 'project_drc': [['drc']]}}
-    import pytest
-    with pytest.raises(ValueError, match='checks failed'):
-        validate_projects(config, staging, tmp_path, state, {}, report)
+    validate_projects(config, staging, tmp_path, state, {}, report)
     assert phases == ['staging_audit']
     result = state['project_checks']['A01']
     assert result['drc_reused'] is True
@@ -1107,7 +1107,7 @@ raise SystemExit(1)
     path.write_text(yaml.safe_dump(config))
     assert invoke('prepare') == 0
     (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml']}))
-    assert invoke('stage') == 1
+    assert invoke('stage') == 0
     status = json.loads((run / 'projects/A01/status.json').read_text())
     assert status['status'] == 'drc fail'
     assert status['drc'] == 'fail'
@@ -1134,9 +1134,7 @@ def test_missing_cached_violation_report_updates_error_without_rerunning(tmp_pat
     calls = []
     monkeypatch.setattr(workflow, 'commands', lambda config, phase, *args: calls.append(phase))
     config = {'chips': [], '_jobs': 1, 'commands': {'staging_audit': [['audit']], 'project_drc': [['drc']]}}
-    import pytest
-    with pytest.raises(ValueError, match='checks failed'):
-        validate_projects(config, staging, tmp_path, state, {}, report)
+    validate_projects(config, staging, tmp_path, state, {}, report)
     assert calls == ['staging_audit']
     saved = json.loads((tmp_path / 'projects/A01/status.json').read_text())
     assert saved['drc'] == 'error'
