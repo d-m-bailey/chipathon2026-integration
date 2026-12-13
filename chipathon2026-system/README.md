@@ -910,3 +910,33 @@ of its projects' DRC markers per category. Equal totals with different categorie
 do not qualify. Missing reports or execution errors block LVS. The comparison
 is saved in `<run>/chips/<chip>/drc-comparison.json`; the DRC failure remains
 visible and still makes the overall build fail.
+
+To package an integrated LVS configuration and its recursive file dependencies:
+
+```sh
+python3 chipathon2026-system/scripts/package_lvs.py \
+  /path/to/SSCS_2026_01_lvs_config.json \
+  --manifest /path/to/SSCS_2026_01_lvs_manifest.json \
+  -o SSCS_2026_01-lvs.tar.gz
+```
+
+The installed command is `chipathon-package-lvs`. If no integration manifest is
+available, source the generated LVS environment first, or supply settings with
+repeatable options such as `--env LVS_ROOT=/path/to/extra_be_checks`,
+`--env LVS_BUILD_ROOT=/path/to/integrated/lvs`, `--env PDK_ROOT=/path/to/pdks`
+and `--env PDK=gf180mcuD`. The invoking HOME supplies `$HOME` references unless
+overridden with `--env HOME=...`.
+
+After extracting into any directory, use Bash:
+
+```sh
+source /path/to/extracted/setup_env.sh
+# Use "$LVS_ARCHIVE_CONFIG" as the LVS configuration.
+```
+
+The archive contains relocated JSON/source copies, original bytes of rewritten
+files, and `manifest.json` describing dependencies and checksums. It includes
+recursive config includes, globbed library files, SPICE includes/library files,
+Verilog includes/memory files and static Tcl sources. Missing references fail
+without replacing an existing archive. Only referenced files are copied; the
+archive does not install the LVS checker or a complete PDK.

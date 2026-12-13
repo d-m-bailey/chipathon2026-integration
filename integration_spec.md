@@ -3305,3 +3305,38 @@ comparison decision in chip state and `chips/<chip>/drc-comparison.json`.
 The exception permits LVS execution only: preserve the chip DRC failure and
 overall failure result. This supersedes unconditional DRC-pass gating of chip
 LVS; normal passing DRC continues to LVS as before.
+
+## Relocatable LVS dependency archives
+
+Provide `chipathon-package-lvs CONFIG -o ARCHIVE` and the source-tree wrapper
+`scripts/package_lvs.py`. Resolve paths using the invoking environment, optional
+integration LVS manifest `environment` (`--manifest`), and repeatable
+`--env NAME=VALUE` overrides, in that precedence order. Follow INCLUDE_CONFIGS
+recursively in JSON order using cf-precheck scalar overwrite semantics, resolving
+file references with the scalar settings active at their point of use.
+Resolve relative paths against the referring file's directory. Package all
+nonempty file-valued configuration fields (`LAYOUT_FILE`, `*_FILE`, `*_FILES`,
+MAGICRC, NETGEN_SETUP and LVS_SETUP), expanding globs, plus recursive SPICE
+`.include`/`.inc`/external `.lib`, Verilog/SystemVerilog literal includes and
+readmemh/readmemb data files, and static Tcl source dependencies. Skip SPICE
+library section declarations and commented Verilog includes. Recursive source
+includes retain their language even when child filenames have unusual suffixes.
+Unresolved variables, missing files, unmatched globs, include/variable cycles,
+incompatible reuse contexts and unsupported dynamic Tcl source paths are errors.
+Do not evaluate shell expressions or execute participant sources/configurations.
+
+Create a tar archive (gzip for .gz/.tgz) containing regular-file dependency
+copies under `files/`, mirroring their original absolute paths with safe relative
+archive names. Dereference referenced symlinks. Include a root relocated
+`lvs_config.json`, executable Bash `setup_env.sh`, `manifest.json`, and usage text.
+The setup script discovers its own extracted root, exports LVS_ARCHIVE_ROOT and
+LVS_ARCHIVE_CONFIG, redefines referenced leading path variables under that root,
+preserves required scalar environment settings, and assigns writable work/log/
+signoff directories inside the archive root. Do not export unrelated environment
+variables. Relocated JSON file/root settings point under LVS_ARCHIVE_ROOT;
+relocated source includes use paths relative to their referring archived file.
+Keep original bytes of rewritten configurations/sources under `originals/`.
+Never modify participant/input files. The manifest records original paths,
+checksums, archive paths, root mappings and dependency references. Package only
+referenced files, not entire PDK/tool directories. Validate dependencies before
+publishing the archive atomically, preserving an existing output on failure.
