@@ -934,8 +934,11 @@ source /path/to/extracted/setup_env.sh
 # Use "$LVS_ARCHIVE_CONFIG" as the LVS configuration.
 ```
 
-The archive contains relocated JSON/source copies, original bytes of rewritten
-files, and `manifest.json` describing dependencies and checksums. It includes
+The archive contains relocated JSON/source copies, reference copies of rewritten
+files, and `manifest.json` describing dependencies and checksums. Files under HOME
+use `files/<home-relative-path>`; files outside HOME use `external/`. The original
+home prefix is removed from textual reference copies and archive metadata.
+Original checksums refer to the untouched source files. It includes
 recursive config includes, globbed library files, SPICE includes/library files,
 Verilog includes/memory files and static Tcl sources. Missing references fail
 without replacing an existing archive. Only referenced files are copied; the

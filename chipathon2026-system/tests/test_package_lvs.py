@@ -18,6 +18,8 @@ def config(path, **values):
 
 def test_archive_nested_configs_sources_globs_and_relocation(tmp_path):
     home = tmp_path / 'old home'
+    def arc(path):
+        return archive_path(path, home)
     tools = tmp_path / 'tools'
     build = home / 'integrated/lvs'
     pdk = tmp_path / 'pdk'
@@ -49,20 +51,24 @@ def test_archive_nested_configs_sources_globs_and_relocation(tmp_path):
     extracted = tmp_path / 'moved archive'
     with tarfile.open(archive) as stream:
         assert all(not name.startswith('/') and '..' not in Path(name).parts for name in stream.getnames())
+        for member in stream.getmembers():
+            assert str(home) not in member.name
+            if member.isfile():
+                assert str(home).encode() not in stream.extractfile(member).read()
         stream.extractall(extracted, filter='data')
     manifest = json.loads((extracted / 'manifest.json').read_text())
-    assert {str(path) for path in (top, child_config, tech, spice, spice_child, verilog, header, memory, library, layout)} <= {
+    assert {arc(path) for path in (top, child_config, tech, spice, spice_child, verilog, header, memory, library, layout)} <= {
         item['source'] for item in manifest['files']}
-    assert (extracted / archive_path(layout)).read_bytes() == b'binary\x00GDS'
-    assert (extracted / 'originals' / archive_path(spice)).read_bytes() == originals[spice]
-    relocated_spice = (extracted / archive_path(spice)).read_text()
+    assert (extracted / arc(layout)).read_bytes() == b'binary\x00GDS'
+    assert (extracted / 'originals' / arc(spice)).read_bytes() == originals[spice].replace(str(home).encode(), b'$HOME')
+    relocated_spice = (extracted / arc(spice)).read_text()
     assert '.include "models/child.spice"' in relocated_spice
     assert all(path.read_bytes() == content for path, content in originals.items())
     result = subprocess.run(['bash', '-c',
         'source "$1/setup_env.sh"; printf "%s\\n" "$HOME" "$LVS_BUILD_ROOT" "$PDK" "$LVS_ARCHIVE_CONFIG"',
         'bash', str(extracted)], check=True, text=True, capture_output=True)
     lines = result.stdout.splitlines()
-    assert lines == [str(extracted / archive_path(home)), str(extracted / archive_path(build)),
+    assert lines == [str(extracted / arc(home)), str(extracted / arc(build)),
                      'process', str(extracted / 'lvs_config.json')]
     # All normalized configuration paths expand into the relocated tree.
     root = str(extracted)
@@ -149,3 +155,21 @@ def test_static_tcl_env_dependencies_and_dynamic_verilog_rejection(tmp_path, cap
     config(top, LVS_VERILOG_FILES=['top.v'])
     assert main([str(top), '-o', str(archive)]) == 1
     assert 'dynamic Verilog include' in capsys.readouterr().err
+
+
+def test_home_relative_layout_and_external_name_collisions(tmp_path):
+    home = tmp_path / 'home/person'
+    home_file = write(home / 'project/data.gds', 'home layout')
+    external_file = write(tmp_path / 'project/data.gds', 'external layout')
+    top = config(home / 'project/config.json', LAYOUT_FILE=str(home_file),
+                 EXTRA_FILES=[str(external_file)])
+    output = tmp_path / 'bundle.tar'
+    assert main([str(top), '-o', str(output), '--env', f'HOME={home}']) == 0
+    with tarfile.open(output) as stream:
+        assert stream.extractfile('files/project/data.gds').read() == b'home layout'
+        assert stream.extractfile(archive_path(external_file, home)).read() == b'external layout'
+        for member in stream.getmembers():
+            assert '..' not in Path(member.name).parts
+            assert str(home) not in member.name
+            if member.isfile():
+                assert str(home).encode() not in stream.extractfile(member).read()

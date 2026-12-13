@@ -3326,8 +3326,9 @@ incompatible reuse contexts and unsupported dynamic Tcl source paths are errors.
 Do not evaluate shell expressions or execute participant sources/configurations.
 
 Create a tar archive (gzip for .gz/.tgz) containing regular-file dependency
-copies under `files/`, mirroring their original absolute paths with safe relative
-archive names. Dereference referenced symlinks. Include a root relocated
+copies under `files/`, using paths relative to the invoking HOME (including
+an explicit `--env HOME=...` override). Dependencies outside HOME go under
+`external/` with safe relative names; never generate `..` archive members. Dereference referenced symlinks. Include a root relocated
 `lvs_config.json`, executable Bash `setup_env.sh`, `manifest.json`, and usage text.
 The setup script discovers its own extracted root, exports LVS_ARCHIVE_ROOT and
 LVS_ARCHIVE_CONFIG, redefines referenced leading path variables under that root,
@@ -3335,8 +3336,11 @@ preserves required scalar environment settings, and assigns writable work/log/
 signoff directories inside the archive root. Do not export unrelated environment
 variables. Relocated JSON file/root settings point under LVS_ARCHIVE_ROOT;
 relocated source includes use paths relative to their referring archived file.
-Keep original bytes of rewritten configurations/sources under `originals/`.
-Never modify participant/input files. The manifest records original paths,
-checksums, archive paths, root mappings and dependency references. Package only
+Keep reference copies of rewritten configurations/sources under `originals/`,
+with the original HOME prefix replaced by `$HOME` in textual content. Remove
+that prefix from generated text, manifest references and setup scripts as well.
+Never modify participant/input files or binary layout contents. The manifest
+records archive-relative source paths, pre-redaction original checksums, archive
+paths, relative root mappings and HOME-redacted dependency references. Package only
 referenced files, not entire PDK/tool directories. Validate dependencies before
 publishing the archive atomically, preserving an existing output on failure.

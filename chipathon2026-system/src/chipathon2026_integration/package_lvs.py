@@ -40,19 +40,40 @@ def absolute(path: Path) -> Path:
     return Path(os.path.abspath(path))
 
 
-def archive_path(path: Path) -> str:
-    return 'files/' + absolute(path).as_posix().lstrip('/')
+def archive_path(path: Path, home: Path | None = None) -> str:
+    path, home = absolute(path), absolute(home or Path.home())
+    try:
+        relative = path.relative_to(home)
+        return ('files/' + relative.as_posix()).removesuffix('/.')
+    except ValueError:
+        return ('external/' + path.as_posix().lstrip('/')).rstrip('/')
 
 
 class Packager:
     def __init__(self, environment):
         self.environment = environment
+        self.home = absolute(Path(environment.get('HOME', str(Path.home()))))
+        if self.home == Path(self.home.anchor):
+            raise ConfigError('HOME must identify a home directory, not the filesystem root')
         self.external = {}
         self.roots = {}
         self.files = {}
         self.generated = {}
         self.originals = set()
         self.references = []
+
+    def archive_path(self, path):
+        return archive_path(path, self.home)
+
+    def redact(self, value):
+        """Remove the local HOME prefix from textual archive content/provenance."""
+        if isinstance(value, str):
+            return re.sub(re.escape(str(self.home)) + r"(?=/|$|[\s\"'])", '$HOME', value)
+        if isinstance(value, list):
+            return [self.redact(item) for item in value]
+        if isinstance(value, dict):
+            return {key: self.redact(item) for key, item in value.items()}
+        return value
 
     def expand(self, value, context, stack=()):
         if not isinstance(value, str):
@@ -100,10 +121,11 @@ class Packager:
 
     def add(self, path):
         path = absolute(path)
-        self.files[archive_path(path)] = path
-        return archive_path(path)
+        self.files[self.archive_path(path)] = path
+        return self.archive_path(path)
 
     def store(self, path, content):
+        content = self.redact(content.decode('utf-8')).encode('utf-8')
         name = self.add(path)
         if name in self.generated and self.generated[name] != content:
             raise ConfigError(f'{path}: referenced with incompatible variable contexts')
@@ -149,7 +171,7 @@ class Packager:
                 elif key.endswith('_ROOT') or key == 'HOME':
                     root = absolute(Path(expanded) if Path(expanded).is_absolute() else path.parent / expanded)
                     self.roots[key] = str(root)
-                    relocated[key] = '$LVS_ARCHIVE_ROOT/' + archive_path(root)
+                    relocated[key] = '$LVS_ARCHIVE_ROOT/' + self.archive_path(root)
                 else:
                     relocated[key] = value
             else:
@@ -238,14 +260,14 @@ class Packager:
                 raise ConfigError(f'Invalid environment variable name: {key!r}')
             # Only referenced environment settings are exported, never the whole environment.
             if str(value).startswith('/'):
-                tail = archive_path(Path(value))
+                tail = self.archive_path(Path(value))
                 lines.append(f'export {key}="$LVS_ARCHIVE_ROOT"/{shlex.quote(tail)}')
             else:
                 lines.append(f'export {key}={shlex.quote(str(value))}')
         for key in sorted(OUTPUT_ROOTS):
             lines.append(f'export {key}="$LVS_ARCHIVE_ROOT/work/{key.lower()}"')
         lines.append('mkdir -p -- "$WORK_ROOT" "$LOG_ROOT" "$SIGNOFF_ROOT"')
-        return ('\n'.join(lines) + '\n').encode()
+        return self.redact('\n'.join(lines) + '\n').encode()
 
 
 def package(config, output, environment):
@@ -254,14 +276,16 @@ def package(config, output, environment):
     entry = packager.config(config, {})
     if output in packager.files.values():
         raise ConfigError('Archive output must not overwrite a referenced input file')
-    manifest = {'config': 'lvs_config.json', 'original_config': str(config),
-                'files': [], 'roots': packager.roots, 'references': packager.references}
+    manifest = {'path_base': 'HOME', 'originals_home_redacted': True, 'config': 'lvs_config.json', 'original_config': packager.archive_path(config),
+                'files': [], 'roots': {key: packager.archive_path(Path(value))
+                                      for key, value in packager.roots.items()},
+                'references': packager.redact(packager.references)}
     for name, source in sorted(packager.files.items()):
         checksum = hashlib.sha256()
         with source.open('rb') as stream:
             while chunk := stream.read(1024 * 1024):
                 checksum.update(chunk)
-        manifest['files'].append({'source': str(source), 'archive': name, 'original_sha256': checksum.hexdigest(),
+        manifest['files'].append({'source': packager.archive_path(source), 'archive': name, 'original_sha256': checksum.hexdigest(),
                                   'relocated': name in packager.generated})
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
@@ -280,12 +304,14 @@ def package(config, output, environment):
                 else:
                     archive.add(source, arcname=name, recursive=False)
             for source in sorted(packager.originals):
-                archive.add(source, arcname='originals/' + archive_path(source), recursive=False)
+                add_bytes('originals/' + packager.archive_path(source),
+                          packager.redact(source.read_text(encoding='utf-8')).encode('utf-8'))
             add_bytes('lvs_config.json', packager.generated[entry])
             add_bytes('setup_env.sh', packager.setup(), 0o755)
             add_bytes('manifest.json', (json.dumps(manifest, indent=2) + '\n').encode())
             add_bytes('README.txt', b'Source ./setup_env.sh from Bash, then use "$LVS_ARCHIVE_CONFIG".\n'
-                      b'files/ contains relocated dependencies; originals/ preserves rewritten inputs.\n'
+                      b'files/ paths are HOME-relative; external/ holds dependencies outside HOME.\n'
+                      b'originals/ holds reference copies with the original HOME prefix removed.\n'
                       b'Only referenced files are included, not a complete PDK or LVS tool installation.\n')
         temporary.replace(output)
     finally:
