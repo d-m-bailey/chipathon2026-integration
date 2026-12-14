@@ -53,6 +53,7 @@ def run_padring(**kwargs) -> subprocess.CompletedProcess[str]:
         kwargs["output_svg"].parent.mkdir(parents=True, exist_ok=True)
     if kwargs.get("output_verilog") is not None:
         kwargs["output_verilog"].parent.mkdir(parents=True, exist_ok=True)
+    add_dummy_nmos = kwargs.pop("add_dummy_nmos", False)
     mapping_path = kwargs.pop("mapping_path", None)
     output_verilog = kwargs.pop("output_verilog", None)
     if mapping_path is None:
@@ -64,5 +65,6 @@ def run_padring(**kwargs) -> subprocess.CompletedProcess[str]:
     lef_paths = required_lef_paths(tech_pdk)
     add_canonical_pins_to_def(kwargs["output_def"], mapping_path, lef_paths, cfg)
     if output_verilog is not None:
-        write_canonical_verilog(output_verilog, kwargs["output_def"], mapping_path, cfg, lef_paths)
+        write_canonical_verilog(output_verilog, kwargs["output_def"], mapping_path, cfg, lef_paths,
+                                add_dummy_nmos=add_dummy_nmos)
     return result

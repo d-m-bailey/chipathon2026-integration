@@ -974,3 +974,22 @@ can change in shared staging without invalidating another run's guards.
 Older whole-tree snapshots are filtered automatically. Referenced input changes
 still fail validation/build; this does not isolate overlapping projects, shared
 libraries outside those trees, or shared tool/output directories.
+
+Full-chip assembly adds cells from `art/CHIPATHON_2026_LOGOS.gds` directly to the
+`_lvs` cell before fill calculations (the public chip top references `_lvs`):
+
+| Cell | Origin (µm) |
+| --- | --- |
+| IEEE_LOGO | 25, 25 |
+| ORI_LOGO | 25, 2810 |
+| SSCS_LOGO | 2810, 25 |
+| ID_26NN | 2810, 2810 |
+
+`NN` is the final two digits of the integration YAML filename stem (for example,
+`SSCS_2026_01.yaml` selects `ID_2601`). Missing cells fail explicitly. Override
+the library with `--logos-gds` if needed. Library changes invalidate chip caches.
+
+Full-chip assembly also places `DUMMY_NMOS_3p3` at (30,250) µm under `_lvs`.
+The full-chip padring Verilog adds `dummy_nmos_3v3 nmos_1 (.VSS(VSS));` and
+connects a declared `VSS` wire to the existing primary ground node. Supply the
+matching SPICE subcircuit through the LVS_ROOT technology configuration.

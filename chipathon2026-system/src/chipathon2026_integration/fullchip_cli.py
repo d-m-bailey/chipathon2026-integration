@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -45,6 +46,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--pdk", default="gf180mcuD")
     p.add_argument("--klayout", type=Path, default=Path("klayout"))
     p.add_argument("--def2stream", type=Path, default=REPOSITORY_ROOT / "Workshop_CASS/def2stream.py")
+    p.add_argument("--logos-gds", type=Path, default=REPOSITORY_ROOT / "art/CHIPATHON_2026_LOGOS.gds")
     p.add_argument("--gds-script", type=Path, default=SYSTEM_ROOT / "scripts/fullchip_gds.py")
     p.add_argument(
         "--fill-script", type=Path,
@@ -90,6 +92,19 @@ def _gds_lef_paths(
         component_lef.name,
         *[str(path.resolve()) for path in process_lefs],
     ]
+
+
+def _logo_manifest(integration_yaml, logos_gds):
+    match = re.search(r'(\d{2})$', integration_yaml.stem)
+    if match is None:
+        raise ConfigError('Integration YAML filename must end in two digits for the chip ID logo')
+    if not logos_gds.is_file():
+        raise ConfigError(f'Logo library not found: {logos_gds}')
+    return {'gds_path': str(logos_gds.resolve()), 'placements': [
+        {'cell': cell, 'x_um': x, 'y_um': y} for cell, x, y in [
+            ('IEEE_LOGO', 25, 25), ('ORI_LOGO', 25, 2810),
+            ('SSCS_LOGO', 2810, 25), ('ID_26' + match.group(1), 2810, 2810),
+            ('DUMMY_NMOS_3p3', 30, 250)]]}
 
 
 def _inspection_manifest(artifacts) -> dict:
@@ -224,7 +239,7 @@ def main(argv: list[str] | None = None) -> int:
         run_padring(
             padring_exe=args.padring, tech_pdk=args.tech_pdk, cfg=cfg_path,
             output_def=ring_def, output_svg=ring_svg, output_verilog=ring_verilog,
-            mapping_path=map_yaml, def_dbu=args.def_dbu,
+            mapping_path=map_yaml, def_dbu=args.def_dbu, add_dummy_nmos=True,
         )
         lef_paths = required_lef_paths(args.tech_pdk)
         orientation_records = validate_padring_cell_orientations(
@@ -259,6 +274,7 @@ def main(argv: list[str] | None = None) -> int:
         write_top_verilog(top_verilog, chip, placements, ring_verilog)
         gds_manifest = {
             "chip_name": chip.name,
+            "logos": _logo_manifest(args.integration_yaml, args.logos_gds),
             "chip_diearea_microns": [str(value) for value in chip.diearea],
             "dbu_microns": str(args.def_dbu), "padring_gds": str(ring_gds),
             "padring_top": f"{chip.name}_padring", "pin_csv": str(pin_csv),
@@ -328,7 +344,7 @@ def main(argv: list[str] | None = None) -> int:
             "validation_report": str(report_json),
             "inputs": {
                 str(path): file_sha256(path)
-                for path in [args.integration_yaml, chip.base_chip.path, args.template]
+                for path in [args.integration_yaml, chip.base_chip.path, args.template, args.logos_gds]
                 + [item for placement in placements for item in (
                     placement.artifacts.info_path, placement.artifacts.lvs_config_path,
                     placement.artifacts.gds_path, placement.artifacts.def_path,

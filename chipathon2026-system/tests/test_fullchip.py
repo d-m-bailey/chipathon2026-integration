@@ -440,3 +440,101 @@ def test_integrated_component_lef_defines_padring_and_project_macros(tmp_path: P
     assert "MACRO A01_user_top" in text
     assert "SIZE 1110 BY 1110 ;" in text
     assert text.endswith("END LIBRARY\n")
+
+
+def test_logo_manifest_uses_yaml_suffix(tmp_path):
+    from chipathon2026_integration.fullchip_cli import _logo_manifest
+    library = tmp_path / 'logos.gds'
+    library.write_bytes(b'placeholder')
+    data = _logo_manifest(Path('SSCS_2026_13.yaml'), library)
+    assert data['placements'] == [
+        {'cell': 'IEEE_LOGO', 'x_um': 25, 'y_um': 25},
+        {'cell': 'ORI_LOGO', 'x_um': 25, 'y_um': 2810},
+        {'cell': 'SSCS_LOGO', 'x_um': 2810, 'y_um': 25},
+        {'cell': 'ID_2613', 'x_um': 2810, 'y_um': 2810},
+        {'cell': 'DUMMY_NMOS_3p3', 'x_um': 30, 'y_um': 250}]
+    with pytest.raises(ConfigError, match='filename must end in two digits'):
+        _logo_manifest(Path('chip.yaml'), library)
+
+
+def test_logo_hierarchy_and_positions_with_klayout(tmp_path):
+    import json
+    import shutil
+    import subprocess
+    from chipathon2026_integration.fullchip_cli import _logo_manifest
+    from chipathon2026_integration.paths import SYSTEM_ROOT, REPOSITORY_ROOT
+    klayout = shutil.which('klayout')
+    if not klayout:
+        pytest.skip('KLayout is required for real GDS hierarchy verification')
+    library = REPOSITORY_ROOT / 'art/CHIPATHON_2026_LOGOS.gds'
+    specification = _logo_manifest(Path('SSCS_2026_01.yaml'), library)
+    helper = SYSTEM_ROOT / 'scripts/fullchip_gds.py'
+    result = tmp_path / 'logos.gds'
+    script = tmp_path / 'verify.py'
+    script.write_text(f'''
+import pya, json
+from pathlib import Path
+exec(compile(Path({str(helper)!r}).read_text().split("\\nmode_value =")[0], {str(helper)!r}, 'exec'))
+layout = pya.Layout()
+layout.dbu = 0.001
+public = layout.create_cell('SSCS_2026_01')
+lvs = layout.create_cell('SSCS_2026_01_lvs')
+lvs.shapes(layout.layer(1, 0)).insert(pya.Box(0, 0, 1000, 1000))
+public.insert(pya.CellInstArray(lvs.cell_index(), pya.Trans()))
+spec = json.loads({json.dumps(specification)!r})
+add_logos(layout, lvs, spec)
+layout.write({str(result)!r})
+check = pya.Layout()
+check.read({str(result)!r})
+assert [cell.name for cell in check.top_cells()] == ['SSCS_2026_01']
+public = check.cell('SSCS_2026_01')
+assert [check.cell(item.cell_index).name for item in public.each_inst()] == ['SSCS_2026_01_lvs']
+children = {{check.cell(item.cell_index).name: item for item in check.cell('SSCS_2026_01_lvs').each_inst()}}
+assert set(children) == {{'IEEE_LOGO', 'ORI_LOGO', 'SSCS_LOGO', 'ID_2601', 'DUMMY_NMOS_3p3'}}
+for placement in spec['placements']:
+    item = children[placement['cell']]
+    assert item.trans.disp.x == placement['x_um'] * 1000
+    assert item.trans.disp.y == placement['y_um'] * 1000
+    assert not check.cell(placement['cell']).is_empty()
+assert check.cell('SSCS_2026_01_lvs').bbox().right > 2810000
+assert check.cell('SSCS_2026_01_lvs').bbox().top > 2810000
+assert len(list(check.each_cell())) == len({{cell.name for cell in check.each_cell()}})
+validate_final_gds({str(result)!r}, 'SSCS_2026_01')
+try:
+    bad = dict(spec)
+    bad['placements'] = [{{'cell':'ID_2612','x_um':2810,'y_um':2810}}]
+    add_logos(check, check.cell('SSCS_2026_01_lvs'), bad)
+except RuntimeError as error:
+    assert 'missing required cell ID_2612' in str(error)
+else:
+    raise AssertionError('missing ID logo was silently accepted')
+''')
+    completed = subprocess.run([klayout, '-b', '-r', str(script)], capture_output=True, text=True, timeout=60)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+
+
+def test_fullchip_dummy_nmos_uses_existing_primary_ground(tmp_path, monkeypatch):
+    from chipathon2026_integration import padring_outputs as outputs
+    from chipathon2026_integration.constants import ALL_PHYSICAL_SLOTS, GROUND_CELL
+    from types import SimpleNamespace
+    groups = [{'W01'}, set(ALL_PHYSICAL_SLOTS) - {'W01'}]
+    graph = {slot: group - {slot} for group in groups for slot in group}
+    design = SimpleNamespace(name='chip_padring', components={
+        slot: SimpleNamespace(macro=GROUND_CELL) for slot in ('W01', 'N01')})
+    monkeypatch.setattr(outputs, 'load_mapping', lambda _: {'pads': [
+        {'slot': 'W01', 'cell': GROUND_CELL}, {'slot': 'N01', 'cell': GROUND_CELL}]})
+    monkeypatch.setattr(outputs, '_canonical_pins', lambda *args: (design, []))
+    monkeypatch.setattr(outputs, '_supply_topology', lambda _: (graph, groups))
+    monkeypatch.setattr(outputs, 'parse_lef_files', lambda _: {})
+    path = tmp_path / 'padring.v'
+    outputs.write_canonical_verilog(path, tmp_path / 'ring.def', tmp_path / 'map.yaml',
+                                    tmp_path / 'ring.cfg', [], add_dummy_nmos=True)
+    text = path.read_text()
+    assert text.count('wire VSS;') == 1
+    assert text.count('assign VSS = W01;') == 1
+    assert 'assign N01 = W01;' in text
+    assert text.count('dummy_nmos_3v3 nmos_1 (.VSS(VSS));') == 1
+    outputs.write_canonical_verilog(path, tmp_path / 'ring.def', tmp_path / 'map.yaml',
+                                    tmp_path / 'ring.cfg', [])
+    assert 'dummy_nmos_3v3' not in path.read_text()
+    assert 'wire VSS;' not in path.read_text()

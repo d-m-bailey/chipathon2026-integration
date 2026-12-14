@@ -3402,3 +3402,33 @@ snapshot comparisons. Scoped guards are not isolation: overlapping projects
 remain subject to change detection, shared dependencies outside the scoped
 trees require separate tracking, and tool/output directory coordination is
 unchanged.
+
+Full-chip GDS assembly imports logos from the repository's
+`art/CHIPATHON_2026_LOGOS.gds` (overridable with `--logos-gds`). Place unrotated,
+unmirrored instances directly beneath `<chip>_lvs` before writing unfilled GDS
+and running fill calculations:
+IEEE_LOGO at (25,25), ORI_LOGO at (25,2810), SSCS_LOGO at (2810,25), and
+ID_26NN at (2810,2810), all coordinates in microns, applied to cell origins.
+NN is the final two digits of the integration YAML filename stem; for example
+SSCS_2026_01.yaml selects ID_2601. Require the filename suffix and all selected
+cells; missing cells fail rather than substituting another ID. Import the
+selected cells' complete supporting hierarchy, namespacing supporting cells to
+avoid collisions, and preserve physical dimensions across DBU conversion.
+The logo geometry and its supporting cells must be reachable from the LVS
+cell so fill calculations see them. Do not duplicate the logos directly under
+the public top. Filled/unfilled final-GDS validation verifies direct LVS-cell
+instances and placement. Include the logo specification in GDS assembly metadata
+and its library hash in integration provenance and workflow chip freshness.
+Invalidate previously cached assemblies with the older logo hierarchy when introducing this change.
+
+Also instantiate the logo library's DUMMY_NMOS_3p3 cell directly beneath
+`<chip>_lvs` at origin (30,250) microns before fill, with supporting hierarchy
+preserved. Full-chip padring Verilog declares `wire VSS;`, assigns VSS to the
+same primary ground node used by its existing ground-island assignments, and
+instantiates exactly `dummy_nmos_3v3 nmos_1 (.VSS(VSS));`. Use the existing
+primary-ground selection rather than hardcoding a pad or floating net. This
+extra instance is enabled for full-chip padring generation only; standalone
+project padframe netlists do not acquire a device absent from their layouts.
+The matching SPICE subcircuit is supplied by the integrator's LVS_ROOT technology
+configuration; do not synthesize or modify that definition. Include this
+physical/logical addition in chip-cache invalidation and placement validation.

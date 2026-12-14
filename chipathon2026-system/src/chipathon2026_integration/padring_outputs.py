@@ -207,6 +207,7 @@ def write_canonical_verilog(
     mapping_path: Path,
     cfg_path: Path,
     lef_paths: list[Path],
+    *, add_dummy_nmos: bool = False,
 ) -> None:
     mapping = load_mapping(mapping_path)
     design, pins = _canonical_pins(mapping, def_path, lef_paths)
@@ -296,6 +297,8 @@ def write_canonical_verilog(
     for pin in pins:
         direction = str(pin["direction"]).lower()
         lines.append(f"  {direction} {pin['name']};")
+    if add_dummy_nmos:
+        lines.append("  wire VSS;")
     for net in floating_supply_nets:
         lines.append(f"  wire {net};")
     lines.append("")
@@ -319,6 +322,9 @@ def write_canonical_verilog(
         [vss_net[slot] for slot in ordered_ground_slots]
         + [vss_net[slot] for slot in ALL_PHYSICAL_SLOTS]
     ))
+    if add_dummy_nmos:
+        lines.append(f"  assign VSS = {primary_vss};")
+        lines.append("  dummy_nmos_3v3 nmos_1 (.VSS(VSS));")
     for island in vss_islands:
         if island != primary_vss:
             lines.append(f"  assign {island} = {primary_vss};")

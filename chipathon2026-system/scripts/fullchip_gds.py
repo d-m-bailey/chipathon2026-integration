@@ -172,6 +172,46 @@ def resolve_project_cell_arrays(layout, top, context):
     }
 
 
+def add_logos(layout, lvs_top, specification):
+    source = pya.Layout()
+    source.read(specification['gds_path'])
+    placements = specification['placements']
+    selected = {item['cell'] for item in placements}
+    for name in selected:
+        if source.cell(name) is None:
+            raise RuntimeError('Logo library is missing required cell %s' % name)
+        if layout.cell(name) is not None:
+            raise RuntimeError('Logo cell name conflicts with assembled layout: %s' % name)
+    # Keep the selected logo names, but namespace their supporting hierarchy.
+    for cell in source.each_cell():
+        if cell.name not in selected:
+            cell.name = '__chipathon_logo__' + cell.name
+    for item in placements:
+        cell = layout.create_cell(item['cell'])
+        cell.copy_tree(source.cell(item['cell']))
+        lvs_top.insert(pya.CellInstArray(cell.cell_index(), pya.Trans(
+            int(round(item['x_um'] / layout.dbu)), int(round(item['y_um'] / layout.dbu)))))
+
+
+def validate_lvs_logos(layout, chip_name):
+    top = layout.cell(chip_name)
+    lvs = layout.cell(chip_name + '_lvs')
+    children = list(lvs.each_inst())
+    ids = [layout.cell(item.cell_index).name for item in children
+           if re.fullmatch(r'ID_26\d{2}', layout.cell(item.cell_index).name)]
+    if len(ids) != 1:
+        raise RuntimeError('LVS cell must contain exactly one chip ID logo')
+    for name, x, y in [('IEEE_LOGO', 25, 25), ('ORI_LOGO', 25, 2810),
+                       ('SSCS_LOGO', 2810, 25), (ids[0], 2810, 2810),
+                       ('DUMMY_NMOS_3p3', 30, 250)]:
+        matches = [item for item in children if layout.cell(item.cell_index).name == name]
+        if len(matches) != 1 or matches[0].trans != pya.Trans(
+                int(round(x / layout.dbu)), int(round(y / layout.dbu))):
+            raise RuntimeError('Missing or misplaced LVS-cell logo: %s' % name)
+        if any(item.cell_index == layout.cell(name).cell_index() for item in top.each_inst()):
+            raise RuntimeError('Duplicate logo occurs directly beneath public top: %s' % name)
+
+
 def read_source_tree(filename, expected_top=None, namespace=None):
     source_layout = pya.Layout()
     source_layout.read(filename)
@@ -366,6 +406,8 @@ def build_gds(manifest, output):
     public_top.insert(
         pya.CellInstArray(final_top.cell_index(), pya.Trans(0, 0))
     )
+    # Populate the hierarchy used by fill calculations before writing unfilled GDS.
+    add_logos(final_layout, final_top, manifest["logos"])
     require_unique_cell_names(final_layout, "final 0.001-micron conversion")
 
     options = pya.SaveLayoutOptions()
@@ -384,6 +426,7 @@ def build_gds(manifest, output):
         raise RuntimeError("exported GDS contains duplicate cell names")
     if any("KLAYOUTCONTEXT" in name for name in names):
         raise RuntimeError("exported GDS contains KLayout context helper cells")
+    validate_lvs_logos(check, manifest["chip_name"])
     check_top = check.cell(lvs_cell_name)
     if check.cell(manifest["padring_top"]) is not None:
         raise RuntimeError("exported GDS still contains hierarchical padring cell %s" % manifest["padring_top"])
@@ -404,6 +447,7 @@ def build_gds(manifest, output):
         "dbu_conversion": dbu_report,
         "projects": name_map,
         "exported_cells": names,
+        "logos": manifest["logos"],
     })
 
 
@@ -431,6 +475,7 @@ def validate_final_gds(filename, chip_name):
     top = layout.cell(chip_name)
     if top is None or direct_instance_count(top, lvs_cell.cell_index()) != 1:
         raise RuntimeError("filled GDS top must contain exactly one %s instance" % lvs_name)
+    validate_lvs_logos(layout, chip_name)
     fill_names = {
         "COMP_FILL", "POLY2_FILL", "METAL1_FILL", "METAL2_FILL",
         "METAL3_FILL", "METAL4_FILL", "METAL5_FILL",

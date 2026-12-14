@@ -470,7 +470,22 @@ def chip_fingerprint(chip, config, staging, state):
             layouts[team] = layout_sha256(gds)
         except (IntegrationError, OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as exc:
             layouts[team] = {'error': str(exc)}
-    inputs = {'version': 2, 'gds': layouts,
+    logo_libraries = {}
+    for template in config['commands'].get('integrate', []):
+        if not any(Path(arg).name == 'chipathon-fullchip' for arg in template):
+            continue
+        logo = REPOSITORY_ROOT / 'art/CHIPATHON_2026_LOGOS.gds'
+        if '--logos-gds' in template:
+            value = template[template.index('--logos-gds') + 1].format_map({
+                'repo_root': str(REPOSITORY_ROOT), 'run_root': config['_run_root'],
+                'staging_root': str(staging), 'chip': chip['name'],
+                'chip_config': chip['config'], 'base_chip': chip['base_chip'],
+                'block_data': config['_block_data']})
+            logo = Path(value)
+            if not logo.is_absolute():
+                logo = Path(config['_cwd']) / logo
+        logo_libraries[str(logo.resolve())] = layout_sha256(logo) if logo.is_file() else None
+    inputs = {'version': 5, 'gds': layouts, 'logo_libraries': logo_libraries,
               'files': {name: content_sha256(staging / name)
                         if Path(name).suffix.lower() in ('.gds', '.gdsii') else digest
                         for name, digest in state['staged_hashes'].items()
@@ -741,6 +756,7 @@ def execute(args) -> None:
     data = (config_path.parent / config.get('data_root', 'data')).resolve()
     staging = (config_path.parent / config.get('staging_root', 'integration-data')).resolve()
     run = args.run.resolve()
+    config['_run_root'] = str(run)
     if data == staging or data in staging.parents or staging in data.parents:
         raise ValueError('Download and staging roots must be separate, non-nested directories')
     if any(root == run or root in run.parents for root in (data, staging)):
