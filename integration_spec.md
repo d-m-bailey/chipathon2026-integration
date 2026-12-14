@@ -3456,3 +3456,22 @@ affects only its own metal level and does not add a new spacing halo.
 Keep blockers and source geometry unchanged. Invalidate cached assemblies/checks
 when introducing this fill behavior. Accept the optional fill thread-count
 runtime setting as an integer even when supplied as a KLayout string variable.
+
+## Pixelated raster artwork generation
+
+`art/create_gds_logo.py` creates fixed-size physical pixel rectangles and merges
+them with a boolean union. Default rectangle size is 0.5 × 0.5 microns, with a
+configurable `--pixel-size` and coordinate `--grid` (default 0.5 micron). Pixel
+size is positive, at least one grid step, and an integer grid multiple; the grid
+is representable on the 0.001-micron output database unit. Optional spacing is
+nonnegative and an integer grid multiple, applied between rectangles without
+shrinking them. Fit whole pixels within the target envelope, preserving source
+aspect ratio to pixel resolution, center on the grid, and resample the thresholded
+mask using nearest-neighbor interpolation. Emit one rectangle per foreground
+pixel, then merge without polygon smoothing/simplification or post-merge rescaling.
+Retain holes and stepped boundaries. Reject empty output and envelopes too small
+for a pixel. Preserve image thresholding, alpha compositing, inversion, optional
+cropping, output layer/cell naming and the clamped fill-blocker options. Raster
+blur is opt-in (default zero). Retain --simplify as an ignored compatibility
+option, emitting a notice for nonzero values. Existing GDS artwork is not changed
+unless the generator is explicitly run to regenerate it.

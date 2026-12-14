@@ -1,126 +1,68 @@
-# Technical Specification: `create_gds_logo.py`
+# Raster artwork generator
 
-## 1. Overview
-`create_gds_logo.py` is a Python command-line utility that converts 2-tone or transparent raster artwork (PNG, TIFF, and other Pillow-supported formats) into a smoothed, grid-snapped, single-cell GDSII layout suitable for integrated circuit top-metal logo artwork (defaulting to `gf180mcu` Metal5 on layer `81/0`) along with a clamped dummy-metal fill-blocker rectangle (defaulting to `81/5`).
+Operational guidance for `create_gds_logo.py`. The repository's sole normative
+requirements are in [integration_spec.md](../integration_spec.md).
 
----
+The generator uses Pillow and gdstk to convert PNG/TIFF artwork into fixed-size
+pixel rectangles, then unions them into GDS polygons. Defaults are 0.5 × 0.5 µm
+pixels on a 0.5 µm grid, Metal5 (81/0), inside a 100 × 100 µm envelope. Polygon
+edges remain pixelated; there is no RDP simplification or angled edge smoothing.
 
-## 2. Requirements & Dependencies
-* **Python:** Python 3.10+ (uses `X | Y` union type annotations)
-* **Third-Party Packages:**
-  * `gdstk` — GDSII library/cell construction, polygon fracturing, boolean `OR` merging, and `.gds` serialization
-  * `Pillow` (`PIL`) — Raster image decoding, alpha compositing, luminance thresholding, Gaussian filtering, and bounding-box cropping
-
----
-
-## 3. Command-Line Interface (CLI)
-
-### Invocation
-```bash
-./create_gds_logo.py <img_path> <gds_path> [OPTIONS]
+```sh
+python3 -m pip install gdstk Pillow
+python3 art/create_gds_logo.py image.png LOGO.gds --cell IEEE_LOGO
 ```
 
-### Positional Arguments
-| Argument | Type | Description |
-| :--- | :--- | :--- |
-| `img` | `str` | Input raster image path (`.png`, `.tif`, `.tiff`, etc.). |
-| `gds` | `str` | Output GDSII file path (`.gds`). |
+## Processing
 
-### Optional Arguments
-| Flag | Type | Default | Description |
-| :--- | :--- | :--- | :--- |
-| `--layer` | `int` | `81` | GDS layer number for foreground artwork polygons. |
-| `--datatype` | `int` | `0` | GDS datatype number for foreground artwork polygons. |
-| `--fill-block-layer` | `int` | `81` | GDS layer number for the dummy-metal fill-blocker rectangle. |
-| `--fill-block-datatype` | `int` | `5` | GDS datatype number for the dummy-metal fill-blocker rectangle (`Metal5_blk`). |
-| `--fill-block-margin` | `float` | `5.0` | Expansion margin (in `µm`) added around the generated artwork bounding box, clamped strictly inside `[0, max_width] × [0, max_height]`. |
-| `--no-fill-block` | `flag` | `False` | Disables generation of the fill-blocker rectangle. |
-| `--max-width` | `float` | `100.0` | Target bounding envelope width in `µm`. |
-| `--max-height` | `float` | `100.0` | Target bounding envelope height in `µm`. |
-| `--spacing` | `float` | `0.0` | Gap (in `µm`) between adjacent pixel tiles (`0.0` merges contiguous pixels). |
-| `--grid` | `float` | `0.5` | Manufacturing grid snap increment in `µm`. |
-| `--threshold` | `int` | `64` | 8-bit grayscale luminance cutoff (`0–255`) separating foreground from background. |
-| `--blur` | `float` | `1.2` | Pre-vectorization Gaussian blur radius in pixels (`0` disables smoothing). |
-| `--simplify` | `float` | `0.25` | Ramer-Douglas-Peucker polygon simplification tolerance in `µm` (`0` disables simplification). |
-| `--invert` | `flag` | `False` | Treats light pixels (`>= threshold`) as foreground instead of dark pixels (`< threshold`). |
-| `--no-crop` | `flag` | `False` | Preserves original image margins instead of auto-cropping empty borders. |
-| `--cell` | `str` | `<gds_stem>` | Top GDS cell name (defaults to output filename minus `.gds`, e.g., `IEEE.gds` -> `IEEE`). |
+1. Composite transparency onto white and threshold to a binary foreground mask.
+   Dark pixels are foreground unless `--invert` is used. Optional raster blur
+   is disabled by default.
+2. Crop foreground bounds unless `--no-crop` is supplied.
+3. Fit a whole number of fixed-size pixels inside the target envelope, retaining
+   the source aspect ratio to the nearest pixel. Resample with nearest-neighbor
+   interpolation. Features below this physical resolution can disappear.
+4. Center the pixel lattice on the manufacturing grid, flipping image Y into
+   layout Y. Centering may differ by up to half a grid step from the exact center.
+5. Draw one rectangle per foreground pixel. `--spacing` is a gap between these
+   fixed-size rectangles, not an inset that reduces their width.
+6. Boolean-union the rectangles without simplifying, smoothing or rescaling the
+   polygon boundaries. Holes and stepped contours are retained.
+7. Optionally create a grid-aligned fill blocker, expanded around the artwork
+   and clamped inside the target envelope. Write one GDS cell at 1 nm precision.
 
----
+Coordinates are nonnegative within the target envelope. The cell origin is
+its envelope's lower-left corner; the artwork is centered inside it.
 
-## 4. Processing Pipeline & Algorithms
+## Options
 
-### 4.1 Image Normalization & Alpha Compositing (`load_binary_image`)
-1. Opens the input image via `Pillow` and converts it to `RGBA`.
-2. Composites transparent pixels onto an opaque white background `(255, 255, 255, 255)` before converting to 8-bit grayscale (`L`), preventing transparent backgrounds from flattening to black foreground.
-3. Applies luminance thresholding (`p < threshold` by default, or `p >= threshold` when `--invert` is set) to create a binary mask (`0` = foreground, `255` = background).
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--pixel-size` | `0.5` | Rectangle side length in µm; positive grid multiple |
+| `--grid` | `0.5` | Coordinate grid in µm; positive multiple of 0.001 µm |
+| `--max-width`, `--max-height` | `100` | Target envelope dimensions in µm |
+| `--spacing` | `0` | Inter-pixel gap in µm; nonnegative grid multiple |
+| `--layer`, `--datatype` | `81`, `0` | Artwork GDS layer/datatype |
+| `--threshold` | `64` | Luminance cutoff, 0–255 |
+| `--blur` | `0` | Optional input-mask blur radius in pixels |
+| `--invert` | off | Select light foreground instead of dark foreground |
+| `--no-crop` | off | Preserve source-image margins |
+| `--cell` | output filename stem | GDS cell name |
+| `--fill-block-layer`, `--fill-block-datatype` | `81`, `5` | Fill-blocker layer/datatype |
+| `--fill-block-margin` | `5` | Nonnegative blocker expansion in µm |
+| `--no-fill-block` | off | Omit the blocker |
+| `--simplify` | `0` | Deprecated; accepted but ignored, with a notice if nonzero |
 
-### 4.2 Pre-Vectorization Edge Smoothing
-* When `--blur > 0`, applies `ImageFilter.GaussianBlur(radius=blur_radius)` to the binary mask and re-thresholds at luminance `128` to eliminate single-pixel stair-step noise prior to polygon extraction.
+The target envelope must fit at least one pixel. Invalid grids, negative gaps,
+empty input masks and foreground lost during resampling produce errors.
 
-### 4.3 Auto-Cropping
-* Unless `--no-crop` is set, computes the tight bounding box of all foreground (`0`) pixels using `ImageChops.difference` against a solid white reference image and crops the binary mask to `(w, h)` pixels.
-* Raises `ValueError` if no foreground pixels remain.
+```sh
+# Default minimum pixels, pixelated contour, merged adjacent rectangles:
+python3 art/create_gds_logo.py logo.png LOGO.gds --pixel-size 0.5
 
-### 4.4 Aspect-Ratio-Preserving Scaling & Centering
-* Computes a uniform pixel pitch so the cropped artwork fits inside the target envelope while preserving its aspect ratio:
-  * `pitch_um = min(max_width_um / w, max_height_um / h)`
-* Validates that `spacing_um < pitch_um`.
-* Places the cell origin `(0, 0)` at the bottom-left corner of the `[0, max_width_um] × [0, max_height_um]` envelope and centers the scaled artwork (`art_w_um × art_h_um`) inside it:
-  * `art_w_um = w * pitch_um`
-  * `art_h_um = h * pitch_um`
-  * `offset_x_um = (max_width_um - art_w_um) / 2.0`
-  * `offset_y_um = (max_height_um - art_h_um) / 2.0`
-* Flips the vertical axis so image row `y = 0` (top) maps to the top (`+Y`) of the GDS cell.
-
-### 4.5 Raster-to-Polygon Vectorization
-* **Merged Mode (`--spacing 0`):** Scans each row using horizontal run-length encoding to emit contiguous rectangles, then merges all rectangles into unified polygons with `gdstk.boolean(rects, [], "or", layer=layer, datatype=datatype)`.
-* **Tiled Mode (`--spacing > 0`):** Emits individual pixel rectangles inset by `spacing_um / 2` on all four edges, followed by `gdstk.boolean(..., "or")`.
-
-### 4.6 Hole Fracturing, RDP Simplification, & Grid Snapping
-1. **Hole Fracturing:** Calls `poly.fracture()` on every merged polygon to split polygons containing interior cutouts into hole-free simple polygons, preventing closed-loop simplification from crossing zero-width keyhole bridge edges.
-2. **Closed-Polygon Simplification (`simplify_closed_polygon`):** Splits each simple polygon loop into two open vertex chains (`[0 .. mid]` and `[mid .. n-1, 0]`) and applies Ramer-Douglas-Peucker simplification (`_rdp_open`) with perpendicular distance tolerance `--simplify` (`µm`) to convert stair-stepped runs into straight angled segments.
-3. **Grid Snapping & Seam Re-Merge (`simplify_and_snap`):** Snaps every vertex coordinate to `round(val / grid_um) * grid_um`, strips consecutive duplicate vertices, drops degenerate polygons with fewer than 3 vertices, and runs a final `gdstk.boolean(..., "or")` pass to cleanly merge fractured seams.
-
-### 4.7 Clamped Fill-Blocker Generation
-* Unless `--no-fill-block` is set, computes `((xmin, ymin), (xmax, ymax))` from `cell.bounding_box()` over the finalized artwork geometry.
-* Bloats each side by `--fill-block-margin`, snaps to `--grid`, and clamps strictly within `[0, max_width_um] × [0, max_height_um]`:
-  * `fb_x0 = max(0.0, snap_um(xmin - margin, grid_um))`
-  * `fb_y0 = max(0.0, snap_um(ymin - margin, grid_um))`
-  * `fb_x1 = min(snap_um(max_width_um, grid_um), snap_um(xmax + margin, grid_um))`
-  * `fb_y1 = min(snap_um(max_height_um, grid_um), snap_um(ymax + margin, grid_um))`
-* Emits the fill-blocker rectangle on `--fill-block-layer` / `--fill-block-datatype` when `fb_x1 > fb_x0` and `fb_y1 > fb_y0`.
-
-### 4.8 GDSII Serialization & Stdout Summary
-* Creates a `gdstk.Library(unit=1e-6, precision=1e-9)` containing the single top cell (`cell_name`), writes `gds_path`, and prints a single-line summary reporting output path, cell name, cropped pixel dimensions, scaled dimensions, target envelope dimensions, polygon count, grid size, simplification tolerance, target layer/datatype, and fill-blocker bounding coordinates.
-
----
-
-## 5. Error Conditions
-| Exception | Condition |
-| :--- | :--- |
-| `ValueError("No foreground pixels found in image.")` | Thresholding produces an all-background image with an empty bounding box. |
-| `ValueError("spacing (...) must be smaller than computed pixel pitch (...).")` | `--spacing` is greater than or equal to the scaled pixel pitch `pitch_um`. |
-| `ValueError("No geometry generated.")` | All candidate rectangles collapse to zero width or zero height. |
-
----
-
-## 6. Usage Examples
-
-**Default `gf180mcu` Metal5 logo (`100 × 100 µm` envelope, `(0, 0)` origin, `0.5 µm` grid, `5.0 µm` clamped `81/5` fill blocker):**
-```bash
-./create_gds_logo.py Ieee_blue_icon.png IEEE.gds
+# Larger tiles with gaps; each tile remains 1 × 1 µm:
+python3 art/create_gds_logo.py logo.png TILED.gds --pixel-size 1 --spacing 0.5
 ```
 
-**TIFF input with custom envelope, finer grid, and explicit cell name:**
-```bash
-./create_gds_logo.py logo.tif CUSTOM_LOGO.gds \
-  --max-width 120 --max-height 80 \
-  --grid 0.05 --simplify 0.15 \
-  --cell chipathon_logo
-```
-
-**Generate artwork only without a fill-blocker layer:**
-```bash
-./create_gds_logo.py logo.png LOGO_ONLY.gds --no-fill-block
-```
+Existing library GDS files are not regenerated automatically by editing this
+script. Run the generator for the source artwork you want to update.
