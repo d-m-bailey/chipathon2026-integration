@@ -70,6 +70,12 @@ elif scenario == "analog":
     secondary_esd = layout.create_cell("analog_Secondary_ESD_guard")
     secondary_esd.insert(pya.CellInstArray(esd_shape.cell_index(), pya.Trans(0, 0)))
     top.insert(pya.CellInstArray(secondary_esd.cell_index(), pya.Trans(200000, 200000)))
+elif scenario == "empty":
+    pass
+elif scenario == "excluded_only":
+    place("fill", [(poly, pya.Box(0, 0, 10000, 20000))], 10000, 20000)
+elif scenario == "unselected_only":
+    top.shapes(metal1).insert(pya.Box(0, 0, 10000, 20000))
 else:
     place("metal_logic", [(metal1, pya.Box(0, 0, 10000, 20000))], 80000, 20000)
 
@@ -185,3 +191,16 @@ def test_audit_reports_pr_boundary_and_computed_content_sizes(tmp_path: Path, mi
     assert (inspection.computed_width_um, inspection.computed_height_um) == (6.0, 7.0)
     assert inspection.block_type == "analog"
     assert inspection.computed_error is None
+
+
+@pytest.mark.parametrize("scenario", ["empty", "excluded_only", "unselected_only"])
+def test_audit_empty_selected_geometry_has_zero_size(tmp_path, scenario):
+    gds, lef = _write_measurement_inputs(tmp_path, scenario)
+    inspection = gds_project_audit.inspect_gds(
+        klayout_exe=KLAYOUT,
+        helper_script=Path(__file__).parents[1] / "scripts/klayout_gds_inspect.py",
+        gds_path=gds, top_cell="TOP", layer_properties=tmp_path / "layers.lyp",
+        std_cell_lefs=[lef])
+    assert (inspection.computed_width_um, inspection.computed_height_um) == (0.0, 0.0)
+    assert inspection.computed_error is None
+    assert (inspection.width_um, inspection.height_um) == (100.0, 100.0)

@@ -2676,9 +2676,13 @@ on the semantic poly, diffusion, and MIM-cap layers from non-standard cells.
 Cells whose names contain
 `secondary_esd`, case-insensitively, and their complete hierarchy are excluded.
 There is no hard-coded semantic-layer fallback. Unreadable LEFs or layer
-properties, missing semantic mappings, or no positive-area result leave the
-computed dimensions empty and add a deterministic audit error without
-discarding valid PR-boundary dimensions.
+properties or missing semantic mappings leave the computed dimensions empty
+and add a deterministic audit error without discarding valid PR-boundary
+dimensions. If selection yields no physical shapes (including when all shapes
+are excluded), return computed width and height of 0,0 and an origin-zero
+computed bounding box without a content-measurement error. Preserve the normal
+project classification and independent PR-boundary diagnostics. A nonempty
+selection with a nonpositive-area bounding box retains its measurement error.
 
 For GF180, the layer-properties semantic mapping recognizes `Poly2` as poly,
 `COMP` as diffusion, and `FuseTop` as MIM-cap geometry. In the GF180 `.lyp`

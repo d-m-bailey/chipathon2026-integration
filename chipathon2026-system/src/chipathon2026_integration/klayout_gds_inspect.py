@@ -226,7 +226,7 @@ def _content_bbox(layout, top, layer_properties, std_cell_lefs):
             iterator.next()
     boxes = [box for box in boxes if not box.empty()]
     if not boxes:
-        raise RuntimeError("selected project geometry has no positive-area bounding box")
+        return block_type, pya.Box(0, 0, 0, 0), float(layout.dbu)
     bbox = pya.Box(
         min(box.left for box in boxes),
         min(box.bottom for box in boxes),
