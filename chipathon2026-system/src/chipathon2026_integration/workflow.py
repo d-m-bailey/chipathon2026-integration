@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import argparse
 import codecs
+from contextlib import contextmanager, ExitStack
+import fcntl
+import socket
 import difflib
 import hashlib
 from itertools import islice
@@ -587,7 +590,69 @@ def parallel_tasks(tasks, jobs):
             raise
 
 
+@contextmanager
+def data_root_lock(data, run, action):
+    """Serialize cooperating workflow writers/readers across run directories.
+
+    Keep the lock outside data, which non-incremental downloads can recreate.
+    Never unlink the lock file: waiters must always lock the same inode. Kernel
+    locks release on normal exit and process termination, so stale files are safe.
+    """
+    data = data.resolve()
+    directory = data.parent / '.chipathon-data-locks'
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / (hashlib.sha256(str(data).encode()).hexdigest() + '.lock')
+    fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+    with os.fdopen(fd, 'r+') as stream:
+        try:
+            fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            owner = stream.read().strip() or 'owner information not yet available'
+            raise ValueError(f'Download data directory is in use: {data}\n'
+                             f'Lock owner: {owner}\nLock file: {path}') from exc
+        try:
+            stream.seek(0)
+            stream.truncate()
+            json.dump({'pid': os.getpid(), 'host': socket.gethostname(),
+                       'action': action, 'run': str(run.resolve()), 'data_root': str(data)}, stream)
+            stream.write('\n')
+            stream.flush()
+            yield
+        finally:
+            fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+
+
+def refresh_preparation(run, state):
+    """Archive review records before a forced prepare, retaining staging backups."""
+    index = 1
+    while (run / f'prepare-before-{index}').exists():
+        index += 1
+    archive = run / f'prepare-before-{index}'
+    archive.mkdir()
+    paths = [path for path in run.iterdir() if path.is_file()
+             and path.suffix in ('.json', '.log', '.csv', '.report')]
+    paths.extend(run.glob('projects/*/status.json'))
+    paths.extend(run.glob('chips/*/status.json'))
+    paths.extend(run.glob('chips/*/drc-comparison.json'))
+    for path in paths:
+        destination = archive / path.relative_to(run)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, destination)
+    print(f'Previous preparation records: {archive}')
+    # Keep check caches and historical review attempts; require stage to approve
+    # the refreshed candidates before build can proceed.
+    refreshed = {key: state[key] for key in ('stage_attempts', 'invalidated_results',
+                'project_checks', 'chip_checks', 'lvs_tool_revisions', 'prepare_history') if key in state}
+    refreshed.setdefault('prepare_history', []).append(str(archive))
+    refreshed['steps'] = {}
+    save(run / 'selection.json', {'files': []})
+    save(run / 'state.json', refreshed)
+    return refreshed
+
+
 def execute(args) -> None:
+    if args.force_prepare and args.action != 'prepare':
+        raise ValueError('--force is only supported for prepare')
     config_path = args.config.resolve()
     config = yaml.safe_load(config_path.read_text())
     config['_cwd'] = str(config_path.parent)
@@ -654,20 +719,25 @@ def execute(args) -> None:
     # Exclusive creation also protects against overlapping prepare/stage/build commands.
     fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     os.close(fd)
+    shared_locks = ExitStack()
     try:
+        if args.action in ('prepare', 'stage'):
+            shared_locks.enter_context(data_root_lock(data, run, args.action))
         state_path = run / 'state.json'
         state = json.loads(state_path.read_text()) if state_path.exists() else {'steps': {}}
+        if args.force_prepare and state_path.exists():
+            state = refresh_preparation(run, state)
         identity = hashlib.sha256(config_path.read_bytes() + json.dumps(referenced_hashes, sort_keys=True).encode()
                                   + json.dumps(config['commands'], sort_keys=True).encode()).hexdigest()
         if state.get('config_hash', identity) != identity:
-            raise ValueError('Workflow configuration changed; start a new run')
+            raise ValueError('Workflow configuration changed; rerun prepare --force or start a new run')
         state['config_hash'] = identity
         values = dict(data_root=str(data), staging_root=str(staging), run_root=str(run),
                       repo_root=str(REPOSITORY_ROOT), repo_list=str(repo_list), block_data=str(block_data))
         referenced = {team for chip in config['chips'] for team in chip['projects']}
         if args.action == 'prepare':
             if 'candidates' in state:
-                raise ValueError('This run is already prepared; use a new run directory')
+                raise ValueError('This run is already prepared; rerun prepare --force to refresh it')
             manifest_path = data / 'download_manifest.json'
             report_path = data / 'download.report'
             for template in config['commands']['download']:
@@ -702,7 +772,14 @@ def execute(args) -> None:
                 [arg.replace('{run_root}/audit.csv', '{download_audit_csv}')
                  for arg in command]
                 for command in config['commands']['audit']]
-            commands(audit_config, 'audit', values, run, state)
+            audit_csv = data / 'audit.csv'
+            previous_audit = audit_csv.stat().st_mtime_ns if audit_csv.is_file() else None
+            try:
+                commands(audit_config, 'audit', values, run, state)
+            finally:
+                # Do not label another run's stale CSV as this invocation's output.
+                if audit_csv.is_file() and audit_csv.stat().st_mtime_ns != previous_audit:
+                    shutil.copy2(audit_csv, run / 'audit.csv')
             candidates, baseline = snapshot(data), snapshot(staging)
             # Operational metadata/history are not participant staging inputs.
             unavailable = unavailable_projects(data)
@@ -758,6 +835,7 @@ def execute(args) -> None:
                     state['staged_hashes'] = baseline
                     state.setdefault('selected', [])
                     save(state_path, state)
+                    shared_locks.close()
                     audit_staging(config, staging, run, state, values)
                 return
             selection_path = run / 'selection.json'
@@ -776,6 +854,7 @@ def execute(args) -> None:
                             state['staged_hashes'] = baseline
                             state.setdefault('selected', [])
                             save(state_path, state)
+                            shared_locks.close()
                             audit_staging(config, staging, run, state, values)
                         else:
                             save(state_path, state)
@@ -815,6 +894,7 @@ def execute(args) -> None:
             state.update(selected=sorted(set(state.get('selected', [])) | set(selection)),
                          staged_hashes=snapshot(staging))
             save(state_path, state)
+            shared_locks.close()
             audit_staging(config, staging, run, state, values)
         else:
             if 'staged_hashes' not in state or snapshot(staging) != state['staged_hashes']:
@@ -975,7 +1055,10 @@ def execute(args) -> None:
             state['status'] = 'pass'
             save(state_path, state)
     finally:
-        lock.unlink()
+        try:
+            shared_locks.close()
+        finally:
+            lock.unlink()
 
 
 def main(argv=None) -> int:
@@ -984,6 +1067,8 @@ def main(argv=None) -> int:
     parser.add_argument('--config', required=True, type=Path)
     parser.add_argument('--run', required=True, type=Path)
     parser.add_argument('--progress', choices=['auto', 'tty', 'plain'], help='staging/build progress rendering (default: auto)')
+    parser.add_argument('--force', dest='force_prepare', action='store_true',
+                        help='refresh prepare in this run, archiving prior records and resetting review')
     parser.add_argument('--force-checks', action='store_true', help='rerun cached staging audits and DRC')
     parser.add_argument('--jobs', type=int, help='parallel build tasks (default: workflow jobs, or 4)')
     parser.add_argument('--interactive', action='store_true', help='review project choices even when a selection file is populated')

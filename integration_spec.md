@@ -3344,3 +3344,42 @@ records archive-relative source paths, pre-redaction original checksums, archive
 paths, relative root mappings and HOME-redacted dependency references. Package only
 referenced files, not entire PDK/tool directories. Validate dependencies before
 publishing the archive atomically, preserving an existing output on failure.
+
+`chipathon-workflow prepare --force` refreshes an existing run directory,
+including when workflow/configuration identity changed. Reject `--force` for
+stage/build. Before resetting prepare, archive prior top-level state, selections,
+reports and command logs plus per-project/per-chip status records under a unique
+`prepare-before-N` directory. Preserve staging contents, staging backups and
+review-attempt history. Clear command completion records so download and audit
+actually rerun; refresh candidates/baseline and reset the current selection.
+Retain eligible project/chip check caches, but require stage again before build
+can proceed. Apply normal downloader options, confirmation and review/hash guards;
+force does not authorize staging changes or suppress download confirmation.
+A normal repeated prepare still refuses and points to `prepare --force`.
+
+Keep `<data_root>/audit.csv` as the latest owner-facing download audit and copy
+newly written audit output to `<run_root>/audit.csv`, including when the audit
+returns nonzero after writing its CSV. Do not copy a stale shared CSV when an
+audit fails without producing fresh output. Separate runs retain their snapshots;
+a forced prepare archives its old snapshot before replacing it. Full command
+output remains in the run's audit logs.
+
+Workflow prepare and stage operations additionally acquire an exclusive OS lock
+keyed by the resolved download data-root path, independently of the per-run
+lock. Store persistent lock files under the data root's sibling
+`.chipathon-data-locks/<resolved-root-hash>.lock`, outside directories that the
+downloader may recreate. Prepare holds the lock through download, audit and
+candidate/baseline/report snapshots. Stage holds it through candidate reads,
+interactive review, hash checks and copying/rollback, releasing it before staged
+validation begins. Build does not read download candidates and does not acquire
+this data lock. Different resolved data roots remain independent.
+
+A competing prepare/stage fails immediately with the data root, lock-file path
+and available owner metadata (PID, host, action and run directory). Acquire the
+shared lock before any preparation refresh/state changes; `prepare --force`
+does not bypass contention. Release on normal return, cancellation and errors;
+use an OS-held lock so process termination releases ownership as well. Do not
+unlink shared lock files, preventing different processes from locking different
+inodes for the same root. Persistent unlocked lock files are not stale owners.
+These locks coordinate workflow operations; direct downloader commands and
+manual edits remain subject to existing review/hash guards.

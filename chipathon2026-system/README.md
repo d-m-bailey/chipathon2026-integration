@@ -943,3 +943,26 @@ recursive config includes, globbed library files, SPICE includes/library files,
 Verilog includes/memory files and static Tcl sources. Missing references fail
 without replacing an existing archive. Only referenced files are copied; the
 archive does not install the LVS checker or a complete PDK.
+
+Refresh an existing run after other prepares or a configuration update with:
+
+```sh
+chipathon-workflow prepare --config workflow.yaml --run runs/latest --force
+chipathon-workflow stage --config workflow.yaml --run runs/latest
+```
+
+Force archives old records/logs in `prepare-before-N`, reruns download/audit and
+resets file review. It preserves staged files, staging backups and review history;
+build requires stage again. Normal downloader confirmation/options still apply.
+The latest download audit is `data_root/audit.csv`; each prepare also retains
+its newly written CSV at `<run>/audit.csv`, so another run cannot overwrite it.
+
+Prepare/stage operations from different run directories now coordinate through
+`.chipathon-data-locks/` beside the shared download directory. If that data root
+is busy, the competing command fails immediately and reports the owner PID,
+host, action and run directory. Retry after that operation finishes; `--force`
+does not bypass the lock. Different download roots can run concurrently.
+Stage releases the data lock before audit/DRC/LVS validation. Shared lock files
+remain on disk, but OS ownership releases when the process exits; do not remove
+these files to bypass a live lock. Direct downloader commands/manual edits do
+not participate in the workflow lock.

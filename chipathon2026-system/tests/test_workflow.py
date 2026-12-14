@@ -1418,7 +1418,7 @@ def test_prepare_audits_complete_download_report_in_data_root(tmp_path, monkeypa
     config.write_text(yaml.safe_dump(value))
     assert invoke('prepare') == 0
     assert (tmp_path / 'data/audit.csv').read_text() == 'Team,errors\nA01,\nB02,\n'
-    assert not (run / 'audit.csv').exists()
+    assert (run / 'audit.csv').read_bytes() == (tmp_path / 'data/audit.csv').read_bytes()
     state = json.loads((run / 'state.json').read_text())
     assert 'audit.csv' not in state['candidates']
     assert 'audit.csv' not in state['changes']
@@ -1978,3 +1978,134 @@ def test_chip_drc_comparison_sums_multiple_project_reports(tmp_path):
     assert decision['chip_counts'] == decision['project_counts'] == {'spacing': 1, 'width': 1, 'Uncategorized': 1}
     report(tmp_path / 'B02.lyrdb', ['width', 'spacing'])
     assert not inherited_chip_drc(chip, config, {}, tmp_path, state)
+
+
+def test_force_prepare_archives_records_reruns_commands_and_requires_stage(tmp_path):
+    run, invoke = setup(tmp_path)
+    assert invoke('prepare') == 0
+    (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml']}))
+    assert invoke('stage') == 0
+    previous = (run / 'state.json').read_bytes()
+    selection = (run / 'selection.json').read_bytes()
+    audit_log = (run / 'audit---0.log').read_bytes()
+    staged = (tmp_path / 'integration-data/A01/info.yaml').read_bytes()
+    assert invoke('prepare') == 1
+    # Force also accepts changed workflow configuration, but preserves backups.
+    config_path = tmp_path / 'workflow.yaml'
+    config = yaml.safe_load(config_path.read_text())
+    config['jobs'] = 2
+    config_path.write_text(yaml.safe_dump(config))
+    def force():
+        return main(['prepare', '--config', str(config_path), '--run', str(run), '--force'])
+    assert force() == 0
+    archive = run / 'prepare-before-1'
+    assert (archive / 'state.json').read_bytes() == previous
+    assert (archive / 'selection.json').read_bytes() == selection
+    assert (archive / 'audit---0.log').read_bytes() == audit_log
+    assert (tmp_path / 'integration-data/A01/info.yaml').read_bytes() == staged
+    assert (run / 'staging-before').is_dir()
+    state = json.loads((run / 'state.json').read_text())
+    assert len(state['stage_attempts']) == 1
+    assert 'staged_hashes' not in state
+    assert json.loads((run / 'selection.json').read_text()) == {'files': []}
+    assert invoke('build') == 1
+    assert force() == 0
+    assert (run / 'prepare-before-2/state.json').is_file()
+    assert (tmp_path / 'order').read_text().splitlines().count('download') == 3
+    assert invoke('stage') == 0  # No differences: validate existing staged files.
+    assert invoke('build') == 0
+
+
+def test_prepare_audit_snapshots_survive_another_run(tmp_path):
+    run, invoke = setup(tmp_path)
+    config_path = tmp_path / 'workflow.yaml'
+    config = yaml.safe_load(config_path.read_text())
+    config['commands']['audit'] = [[sys.executable, '-c',
+        'import sys; from pathlib import Path; Path(sys.argv[1]).write_text(sys.argv[2])',
+        '{download_audit_csv}', '{run_root}']]
+    config_path.write_text(yaml.safe_dump(config))
+    assert invoke('prepare') == 0
+    other = tmp_path / 'other-run'
+    assert main(['prepare', '--config', str(config_path), '--run', str(other)]) == 0
+    assert (tmp_path / 'data/audit.csv').read_text() == str(other)
+    assert (run / 'audit.csv').read_text() == str(run)
+    assert (other / 'audit.csv').read_text() == str(other)
+    assert main(['build', '--config', str(config_path), '--run', str(other), '--force']) == 1
+
+
+def test_shared_data_lock_blocks_prepare_and_stage_but_not_other_data(tmp_path, capsys):
+    from chipathon2026_integration.workflow import data_root_lock
+    run, invoke = setup(tmp_path)
+    config = tmp_path / 'workflow.yaml'
+    owner = tmp_path / 'owner-run'
+    with data_root_lock(tmp_path / 'data', owner, 'prepare'):
+        assert invoke('prepare') == 1
+        error = capsys.readouterr().err
+        assert 'Download data directory is in use' in error and str(owner) in error
+        assert not (run / '.lock').exists()
+        assert not (run / 'state.json').exists()
+        assert not (tmp_path / 'order').exists()
+        other_config = yaml.safe_load(config.read_text())
+        other_config['data_root'] = 'other-data'
+        other_path = tmp_path / 'other-workflow.yaml'
+        other_path.write_text(yaml.safe_dump(other_config))
+        assert main(['prepare', '--config', str(other_path), '--run', str(tmp_path / 'other-run')]) == 0
+    assert invoke('prepare') == 0
+    before = (run / 'state.json').read_bytes()
+    with data_root_lock(tmp_path / 'data', owner, 'prepare'):
+        assert invoke('stage') == 1
+        assert main(['prepare', '--config', str(config), '--run', str(run), '--force']) == 1
+        assert (run / 'state.json').read_bytes() == before
+        assert not (run / 'prepare-before-1').exists()
+        assert not (run / '.lock').exists()
+    (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml']}))
+    assert invoke('stage') == 0
+    with data_root_lock(tmp_path / 'data', owner, 'prepare'):
+        assert invoke('build') == 0
+
+
+def test_stage_releases_data_lock_before_validation(tmp_path, monkeypatch):
+    from chipathon2026_integration import workflow
+    run, invoke = setup(tmp_path)
+    assert invoke('prepare') == 0
+    (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml']}))
+    checked = []
+    def validate(*args):
+        with workflow.data_root_lock(tmp_path / 'data', tmp_path / 'other-run', 'prepare'):
+            checked.append(True)
+    monkeypatch.setattr(workflow, 'audit_staging', validate)
+    assert invoke('stage') == 0
+    assert checked == [True]
+    assert (tmp_path / 'integration-data/A01/info.yaml').read_text() == 'new'
+
+
+def test_data_lock_cross_process_alias_and_crash_release(tmp_path):
+    import os
+    import subprocess
+    from chipathon2026_integration import workflow
+    data = tmp_path / 'data'
+    data.mkdir()
+    alias = tmp_path / 'alias'
+    alias.symlink_to(data, target_is_directory=True)
+    script = '''import sys
+from pathlib import Path
+from chipathon2026_integration.workflow import data_root_lock
+with data_root_lock(Path(sys.argv[1]), Path(sys.argv[2]), 'prepare'):
+    print('ready', flush=True)
+    sys.stdin.read()
+'''
+    process = subprocess.Popen([sys.executable, '-c', script, str(data), str(tmp_path / 'owner')],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        env={**os.environ, 'PYTHONPATH': str(Path(workflow.__file__).resolve().parents[1])})
+    try:
+        assert process.stdout.readline().strip() == 'ready'
+        import pytest
+        with pytest.raises(ValueError, match='Download data directory is in use'):
+            with workflow.data_root_lock(alias, tmp_path / 'contender', 'stage'):
+                pass
+    finally:
+        process.kill()
+        process.communicate(timeout=5)
+    # The persistent file is harmless; the kernel releases the lock on a crash.
+    with workflow.data_root_lock(alias, tmp_path / 'contender', 'stage'):
+        pass
