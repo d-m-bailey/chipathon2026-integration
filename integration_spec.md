@@ -3444,3 +3444,15 @@ returns width/height 0,0 and an origin-zero physical bounding box, preserving
 independent PR-boundary reporting and normal type classification. Apply this
 for both direct `input_gds` and `input_manifest` invocation. A nonempty selection
 with a nonpositive-area bounding box still reports its existing sizing error.
+
+
+Post-integration Metal1 through Metal5 fill must honor the respective block
+layers: 34/5, 36/5, 42/5, 46/5 and 81/5. Read blockers recursively from the
+assembled hierarchy, including transformed project/logo cells beneath
+`<chip>_lvs`, and subtract each block region from its own metal fill candidates.
+Generated datatype-4 dummy geometry must not intersect its datatype-5 blockers;
+still generate fill in otherwise eligible unblocked regions. A metal blocker
+affects only its own metal level and does not add a new spacing halo.
+Keep blockers and source geometry unchanged. Invalidate cached assemblies/checks
+when introducing this fill behavior. Accept the optional fill thread-count
+runtime setting as an integer even when supplied as a KLayout string variable.

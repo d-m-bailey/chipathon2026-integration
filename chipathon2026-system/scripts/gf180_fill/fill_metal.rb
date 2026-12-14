@@ -4,6 +4,8 @@ fill_shape = RBA::DBox::new(-1.0, -1.0, 1.0, 1.0)
 do_layers = ["Metal1", "Metal2", "Metal3", "Metal4", "Metal5"]
 metal_layers = {"Metal1" => Metal1, "Metal2" => Metal2, "Metal3" => Metal3,
   "Metal4" => Metal4, "Metal5" => Metal5}
+block_layers = {"Metal1" => Metal1_Blk, "Metal2" => Metal2_Blk,
+  "Metal3" => Metal3_Blk, "Metal4" => Metal4_Blk, "Metal5" => Metal5_Blk}
 fill_layers = {"Metal1" => Metal1_Dummy, "Metal2" => Metal2_Dummy,
   "Metal3" => Metal3_Dummy, "Metal4" => Metal4_Dummy, "Metal5" => Metal5_Dummy}
 fill_cells = {"Metal1" => $fill_cell_metal1, "Metal2" => $fill_cell_metal2,
@@ -37,6 +39,7 @@ do_layers.each do |metal|
   tp.tile_size(tile_size, tile_size)
   tp.tile_border(30, 30)
   {"Metal" => metal_layers[metal], "Metal_Dummy" => fill_layers[metal],
+   "Metal_Blk" => block_layers[metal],
    "subsequent_metal" => subsequent_metals[metal],
    "previous_metal" => previous_metals[metal], "FuseTop" => FuseTop,
    "POLYFUSE" => POLYFUSE, "FUSEWINDOW_D" => FUSEWINDOW_D,
@@ -64,6 +67,7 @@ do_layers.each do |metal|
 var scribe_line_ring = _frame - _frame.sized(-space_to_scribe_line);
 var fill_region = _tile & _frame
   - Metal.sized(space_to_Metal) - Metal_Dummy.sized(space_to_Metal_Dummy)
+  - Metal_Blk
   #{adjacent_exclusions}
   - FuseTop.sized(space_to_FuseTop) - POLYFUSE.sized(space_to_POLYFUSE)
   - FUSEWINDOW_D.sized(space_to_FUSEWINDOW_D) - PMNDMY.sized(space_to_PMNDMY)
