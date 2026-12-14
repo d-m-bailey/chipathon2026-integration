@@ -3436,3 +3436,11 @@ project padframe netlists do not acquire a device absent from their layouts.
 The matching SPICE subcircuit is supplied by the integrator's LVS_ROOT technology
 configuration; do not synthesize or modify that definition. Include this
 physical/logical addition in chip-cache invalidation and placement validation.
+
+
+The standalone `scripts/measure_project_gds.py` sizing helper follows the same
+empty-selection rule as the audit inspector: no selected physical geometry
+returns width/height 0,0 and an origin-zero physical bounding box, preserving
+independent PR-boundary reporting and normal type classification. Apply this
+for both direct `input_gds` and `input_manifest` invocation. A nonempty selection
+with a nonpositive-area bounding box still reports its existing sizing error.

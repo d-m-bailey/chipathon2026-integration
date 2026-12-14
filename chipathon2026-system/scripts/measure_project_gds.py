@@ -104,7 +104,7 @@ def physical_shape(shape):
 def merged_bbox(boxes):
     boxes = [box for box in boxes if not box.empty()]
     if not boxes:
-        raise RuntimeError("selected project geometry has no positive-area bounding box")
+        return pya.Box(0, 0, 0, 0)
     return pya.Box(
         min(box.left for box in boxes),
         min(box.bottom for box in boxes),
@@ -217,8 +217,9 @@ def main():
             if physical_shape(iterator.shape()) and iterator.layer() in physical_layers:
                 boxes.append(transformed_shape_bbox(iterator))
             iterator.next()
+    boxes = [box for box in boxes if not box.empty()]
     bbox = merged_bbox(boxes)
-    if bbox.width() <= 0 or bbox.height() <= 0:
+    if boxes and (bbox.width() <= 0 or bbox.height() <= 0):
         raise RuntimeError("project physical-content bounding box must have positive width and height")
 
     outline_rectangles = []

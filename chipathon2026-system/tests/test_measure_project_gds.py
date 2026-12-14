@@ -121,14 +121,19 @@ layout.write(gds)
     return gds, lef
 
 
-def _measure(tmp_path: Path, scenario: str, *, missing_boundary=False) -> dict:
+def _measure(tmp_path: Path, scenario: str, *, missing_boundary=False, manifest=False) -> dict:
     gds, lef = _write_measurement_inputs(tmp_path, scenario, missing_boundary=missing_boundary)
     output = tmp_path / "size.json"
     script = Path(__file__).parents[1] / "scripts/measure_project_gds.py"
+    input_setting = f"input_gds={gds}"
+    if manifest:
+        manifest_path = tmp_path / "project_gds.json"
+        manifest_path.write_text(json.dumps({"project_gds": str(gds)}))
+        input_setting = f"input_manifest={manifest_path}"
     subprocess.run(
         [
             KLAYOUT, "-b",
-            "-rd", f"input_gds={gds}",
+            "-rd", input_setting,
             "-rd", f"output_json={output}",
             "-rd", f"layer_properties={tmp_path / 'layers.lyp'}",
             "-rd", f"std_cell_lefs={lef}",
@@ -204,3 +209,13 @@ def test_audit_empty_selected_geometry_has_zero_size(tmp_path, scenario):
     assert (inspection.computed_width_um, inspection.computed_height_um) == (0.0, 0.0)
     assert inspection.computed_error is None
     assert (inspection.width_um, inspection.height_um) == (100.0, 100.0)
+
+
+@pytest.mark.parametrize("scenario", ["empty", "excluded_only", "unselected_only"])
+@pytest.mark.parametrize("manifest", [False, True])
+def test_project_measurement_empty_selection_returns_zero_size(tmp_path, scenario, manifest):
+    result = _measure(tmp_path, scenario, manifest=manifest)
+    assert result["width_microns"] == "0"
+    assert result["height_microns"] == "0"
+    assert result["physical_bbox_microns"] == ["0", "0", "0", "0"]
+    assert result["prboundary_microns"] == ["0", "0", "100", "100"]
