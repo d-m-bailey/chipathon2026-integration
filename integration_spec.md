@@ -3383,3 +3383,22 @@ unlink shared lock files, preventing different processes from locking different
 inodes for the same root. Persistent unlocked lock files are not stale owners.
 These locks coordinate workflow operations; direct downloader commands and
 manual edits remain subject to existing review/hash guards.
+
+Staging snapshots and hash guards are scoped to the current workflow's chip
+YAMLs. Include every file in each referenced project directory and associated
+export documents whose filenames begin `<TEAM>_`. Keep these hash maps in the
+run's state.json; do not copy staged inputs into the run directory. Read only
+referenced project trees when snapshotting staging, so unrelated changes or
+symlinks do not interfere. Apply the same scope to prepare baselines, stage
+review/copy guards, staged validation and build's before/after guards. Exclude
+operational files and unrelated project/export paths.
+
+Normalize saved baseline, candidate and staged hash maps from older runs to
+this scope before comparing, without requiring a new prepare solely to remove
+unrelated entries. Continue detecting additions, deletions or modifications
+inside the scope, including during commands. Changes to unrelated staged files
+must not invalidate validation or block build. This supersedes whole-staging
+snapshot comparisons. Scoped guards are not isolation: overlapping projects
+remain subject to change detection, shared dependencies outside the scoped
+trees require separate tracking, and tool/output directory coordination is
+unchanged.

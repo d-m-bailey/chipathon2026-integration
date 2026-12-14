@@ -417,6 +417,7 @@ def test_staged_download_report_is_not_a_candidate_or_review_guard(tmp_path):
     state = json.loads((run / 'state.json').read_text())
     assert 'download.report' not in state['changes']
     # Simulate state produced before the operational-file filtering fix.
+    state['baseline']['download.report'] = 'legacy operational hash'
     state['changes']['download.report'] = {'candidate': None, 'staged': state['baseline']['download.report']}
     (run / 'state.json').write_text(json.dumps(state))
     (tmp_path / 'data/download.report').write_text('regenerated operational report')
@@ -2109,3 +2110,76 @@ with data_root_lock(Path(sys.argv[1]), Path(sys.argv[2]), 'prepare'):
     # The persistent file is harmless; the kernel releases the lock on a crash.
     with workflow.data_root_lock(alias, tmp_path / 'contender', 'stage'):
         pass
+
+
+def test_scoped_guards_allow_unrelated_changes_and_normalize_legacy_state(tmp_path):
+    run, invoke = setup(tmp_path)
+    staging = tmp_path / 'integration-data'
+    (staging / 'B02').mkdir(parents=True)
+    (staging / 'B02/info.yaml').write_text('other run before')
+    (staging / 'export_control').mkdir()
+    (staging / 'export_control/B02_export.pdf').write_text('other export before')
+    config_path = tmp_path / 'workflow.yaml'
+    config = yaml.safe_load(config_path.read_text())
+    config['commands']['integrate'] = [[sys.executable, '-c',
+        'from pathlib import Path; '
+        'Path("integration-data/B02/info.yaml").write_text("other run during build"); '
+        'Path("integration-data/export_control/B02_export.pdf").write_text("other export during build")']]
+    config_path.write_text(yaml.safe_dump(config))
+    assert invoke('prepare') == 0
+    state = json.loads((run / 'state.json').read_text())
+    assert not any(name.startswith('B02/') for name in state['baseline'])
+    (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml']}))
+    assert invoke('stage') == 0
+    state = json.loads((run / 'state.json').read_text())
+    # Older run directories contained whole-staging snapshots. Unrelated stale
+    # hashes must disappear, rather than requiring prepare/stage to be repeated.
+    state['staged_hashes']['B02/info.yaml'] = 'stale unrelated hash'
+    state['staged_hashes']['export_control/B02_export.pdf'] = 'stale export hash'
+    (run / 'state.json').write_text(json.dumps(state))
+    assert invoke('build') == 0
+    current = json.loads((run / 'state.json').read_text())
+    assert set(current['staged_hashes']) == {'A01/info.yaml'}
+    assert (staging / 'B02/info.yaml').read_text() == 'other run during build'
+
+
+def test_stage_review_guard_ignores_unrelated_project_changes(tmp_path, monkeypatch):
+    from chipathon2026_integration import workflow
+    run, invoke = setup(tmp_path)
+    staging = tmp_path / 'integration-data'
+    (staging / 'B02').mkdir(parents=True)
+    unrelated = staging / 'B02/info.yaml'
+    unrelated.write_text('before review')
+    assert invoke('prepare') == 0
+    def show(*args):
+        unrelated.write_text('changed by another run during review')
+    monkeypatch.setattr(workflow, '_show_file_diff', show)
+    answers = iter(['r', 'y'])
+    monkeypatch.setattr('builtins.input', lambda _: next(answers))
+    assert invoke('stage') == 0
+    assert unrelated.read_text() == 'changed by another run during review'
+    assert (staging / 'A01/info.yaml').read_text() == 'new'
+
+
+def test_scoped_guards_still_reject_referenced_exports_changed_by_build(tmp_path):
+    run, invoke = setup(tmp_path)
+    (tmp_path / 'data/export_control').mkdir()
+    (tmp_path / 'data/export_control/A01_export.pdf').write_text('original export')
+    config_path = tmp_path / 'workflow.yaml'
+    config = yaml.safe_load(config_path.read_text())
+    config['commands']['integrate'] = [[sys.executable, '-c',
+        'from pathlib import Path; Path("integration-data/export_control/A01_export.pdf").write_text("changed")']]
+    config_path.write_text(yaml.safe_dump(config))
+    assert invoke('prepare') == 0
+    (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml', 'export_control/A01_export.pdf']}))
+    assert invoke('stage') == 0
+    assert invoke('build') == 1
+
+
+def test_scoped_snapshot_does_not_read_unreferenced_trees(tmp_path):
+    from chipathon2026_integration.workflow import staging_snapshot
+    (tmp_path / 'A01').mkdir()
+    (tmp_path / 'A01/info.yaml').write_text('referenced')
+    (tmp_path / 'B02').symlink_to(tmp_path / 'missing', target_is_directory=True)
+    config = {'chips': [{'projects': ['A01']}]}
+    assert set(staging_snapshot(tmp_path, config)) == {'A01/info.yaml'}

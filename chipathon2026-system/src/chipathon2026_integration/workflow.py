@@ -79,6 +79,36 @@ def snapshot(root: Path) -> dict[str, str]:
     return result
 
 
+def scoped_staging_hashes(hashes, config):
+    referenced = {team for chip in config['chips'] for team in chip['projects']}
+    return {name: digest for name, digest in hashes.items()
+            if available_candidate(name, set(), referenced)}
+
+
+def staging_snapshot(staging, config):
+    """Read only this workflow's project trees and associated export documents."""
+    referenced = {team for chip in config['chips'] for team in chip['projects']}
+    result = {}
+    for team in sorted(referenced):
+        root = staging / team
+        if root.is_symlink():
+            raise ValueError(f'Symlinks are not accepted: {root}')
+        result.update({f'{team}/{name}': digest for name, digest in snapshot(root).items()})
+    exports = staging / 'export_control'
+    if exports.is_symlink():
+        raise ValueError(f'Symlinks are not accepted: {exports}')
+    if exports.is_dir():
+        for path in sorted(exports.rglob('*')):
+            name = path.relative_to(staging).as_posix()
+            if not available_candidate(name, set(), referenced):
+                continue
+            if path.is_symlink():
+                raise ValueError(f'Symlinks are not accepted: {path}')
+            if path.is_file() and path.name != '.DS_Store':
+                result[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return result
+
+
 STATE_LOCK = threading.RLock()
 
 
@@ -302,7 +332,8 @@ def standalone_project_configs(config, data, run, state, teams, kind):
 
 
 def audit_staging(config: dict, staging: Path, run: Path, state: dict, values: dict) -> None:
-    if snapshot(staging) != state['staged_hashes']:
+    state['staged_hashes'] = scoped_staging_hashes(state['staged_hashes'], config)
+    if staging_snapshot(staging, config) != state['staged_hashes']:
         raise ValueError('Staged inputs changed before audit')
     referenced = {team for chip in config['chips'] for team in chip['projects']}
     standalone_project_configs(config, staging, run, state,
@@ -364,7 +395,7 @@ def audit_staging(config: dict, staging: Path, run: Path, state: dict, values: d
         validate_projects(audit_config, staging, run, state, values, report)
     else:
         commands(audit_config, 'staging_audit', {**values, 'staging_report': str(report)}, run, state)
-    if snapshot(staging) != state['staged_hashes']:
+    if staging_snapshot(staging, config) != state['staged_hashes']:
         raise ValueError('Staging audit modified staged inputs')
 
 
@@ -735,6 +766,10 @@ def execute(args) -> None:
         values = dict(data_root=str(data), staging_root=str(staging), run_root=str(run),
                       repo_root=str(REPOSITORY_ROOT), repo_list=str(repo_list), block_data=str(block_data))
         referenced = {team for chip in config['chips'] for team in chip['projects']}
+        # Normalize older run records without treating unrelated files as changes.
+        for key in ('baseline', 'staged_hashes', 'candidates'):
+            if key in state:
+                state[key] = scoped_staging_hashes(state[key], config)
         if args.action == 'prepare':
             if 'candidates' in state:
                 raise ValueError('This run is already prepared; rerun prepare --force to refresh it')
@@ -780,7 +815,7 @@ def execute(args) -> None:
                 # Do not label another run's stale CSV as this invocation's output.
                 if audit_csv.is_file() and audit_csv.stat().st_mtime_ns != previous_audit:
                     shutil.copy2(audit_csv, run / 'audit.csv')
-            candidates, baseline = snapshot(data), snapshot(staging)
+            candidates, baseline = snapshot(data), staging_snapshot(staging, config)
             # Operational metadata/history are not participant staging inputs.
             unavailable = unavailable_projects(data)
             state['unavailable_projects'] = sorted(unavailable)
@@ -810,7 +845,7 @@ def execute(args) -> None:
                 raise ValueError('Run prepare before staging')
             repeated = state.get('staged_hashes') is not None or bool(state.get('stage_attempts'))
             previous_staged = state.get('staged_hashes')
-            baseline = snapshot(staging)
+            baseline = staging_snapshot(staging, config)
             unavailable = unavailable_projects(data)
             state['unavailable_projects'] = sorted(unavailable)
             current = {name: digest for name, digest in snapshot(data).items()
@@ -847,7 +882,7 @@ def execute(args) -> None:
                 if not record['files']:
                     print('No files selected; staging unchanged.')
                     if not record.get('cancelled'):
-                        if snapshot(staging) != baseline:
+                        if staging_snapshot(staging, config) != baseline:
                             raise ValueError('Staging changed during review; rerun stage')
                         record_stage_attempt(run, state, record)
                         if staging.is_dir():
@@ -862,7 +897,7 @@ def execute(args) -> None:
             selection = record['files']
             if not selection or len(selection) != len(set(selection)):
                 raise ValueError('Select a nonempty list of unique changed relative paths')
-            if snapshot(staging) != state['baseline']:
+            if staging_snapshot(staging, config) != state['baseline']:
                 raise ValueError('Staging changed since review; prepare a new run')
             for name in selection:
                 if name not in state['changes']:
@@ -892,12 +927,12 @@ def execute(args) -> None:
                 raise
             invalidate_staging_results(run, state)
             state.update(selected=sorted(set(state.get('selected', [])) | set(selection)),
-                         staged_hashes=snapshot(staging))
+                         staged_hashes=staging_snapshot(staging, config))
             save(state_path, state)
             shared_locks.close()
             audit_staging(config, staging, run, state, values)
         else:
-            if 'staged_hashes' not in state or snapshot(staging) != state['staged_hashes']:
+            if 'staged_hashes' not in state or staging_snapshot(staging, config) != state['staged_hashes']:
                 raise ValueError('Stage reviewed changes first; staged files must remain unchanged')
             update_workflow_lvs(config, run, state, values)
             audit_staging(config, staging, run, state, values)
@@ -1044,7 +1079,7 @@ def execute(args) -> None:
             finally:
                 display.finish(show_results=False)
                 print_build_summary(config, state)
-            if snapshot(staging) != state['staged_hashes']:
+            if staging_snapshot(staging, config) != state['staged_hashes']:
                 raise ValueError('A command modified staged inputs; results cannot be accepted')
             for chip in affected:
                 record = chip_records[chip['name']]

@@ -966,3 +966,11 @@ Stage releases the data lock before audit/DRC/LVS validation. Shared lock files
 remain on disk, but OS ownership releases when the process exits; do not remove
 these files to bypass a live lock. Direct downloader commands/manual edits do
 not participate in the workflow lock.
+
+Staging guards now cover only projects referenced by the current workflow's
+chip YAMLs and their `<TEAM>_...` export documents. Hash maps stay in the run's
+`state.json`; shared staged files remain in `staging_root`. Disjoint projects
+can change in shared staging without invalidating another run's guards.
+Older whole-tree snapshots are filtered automatically. Referenced input changes
+still fail validation/build; this does not isolate overlapping projects, shared
+libraries outside those trees, or shared tool/output directories.
