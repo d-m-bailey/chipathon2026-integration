@@ -8,6 +8,12 @@ generator remains a component of the integration flow.
 The sole normative requirements are in [integration_spec.md](integration_spec.md).
 README files provide operational guidance only.
 
+## GF180MCU artwork
+
+For raster-to-GDS logo artwork generation, see the
+[artwork specification](art/gds_art_spec.md) and its
+[conversion script](art/create_gds_logo.py).
+
 ## Padring generator
 
 
