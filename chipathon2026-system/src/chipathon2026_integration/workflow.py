@@ -176,31 +176,22 @@ def _show_file_diff(name: str, data: Path, staging: Path) -> None:
     if not after.exists():
         print('Removed from download')
         return
-    # Bound the inputs too: unified_diff can do substantial work before yielding.
     limit = 100
-    byte_limit = 64 * 1024
-
-    def preview(path: Path):
-        with path.open('rb') as source:
-            content = source.read(byte_limit + 1)
-        if b'\0' in content:
-            raise UnicodeError()
-        byte_truncated = len(content) > byte_limit
-        decoder = codecs.getincrementaldecoder('utf-8')()
-        text = decoder.decode(content[:byte_limit], final=not byte_truncated)
-        lines = text.splitlines(keepends=True)
-        return lines[:limit], byte_truncated or len(lines) > limit
-
     try:
-        old, old_truncated = preview(before)
-        new, new_truncated = preview(after)
-        lines = difflib.unified_diff(old, new, fromfile=str(before), tofile=str(after))
+        old, new = before.read_bytes(), after.read_bytes()
+        if b'\0' in old or b'\0' in new:
+            raise UnicodeError()
+        lines = difflib.unified_diff(old.decode('utf-8').splitlines(keepends=True),
+                                     new.decode('utf-8').splitlines(keepends=True),
+                                     fromfile=str(before), tofile=str(after))
+        # Compare complete inputs; consume only enough diff lines for display
+        # and one extra line to determine whether a truncation notice is needed.
         shown = list(islice(lines, limit + 1))
         sys.stdout.write(''.join(shown[:limit]))
         print()
-        if old_truncated or new_truncated or len(shown) > limit:
-            print('Diff truncated: preview limited to the first 100 lines of each file '
-                  '(64 KiB maximum) and 100 diff lines. Full files remain available for review.')
+        if len(shown) > limit:
+            print('Diff truncated: showing the first 100 diff lines. '
+                  'Complete files were compared.')
     except UnicodeError:
         print(f'Binary files differ ({before.stat().st_size} -> {after.stat().st_size} bytes)')
 

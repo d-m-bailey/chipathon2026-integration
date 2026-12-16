@@ -1426,7 +1426,7 @@ def test_prepare_audits_complete_download_report_in_data_root(tmp_path, monkeypa
     assert 'B02/info.yaml' not in state['candidates']
 
 
-def test_stage_diff_preview_is_bounded(tmp_path, capsys, monkeypatch):
+def test_stage_diff_output_is_bounded(tmp_path, capsys, monkeypatch):
     from chipathon2026_integration import workflow
     data, staging = tmp_path / 'data', tmp_path / 'staging'
     data.mkdir()
@@ -1436,7 +1436,7 @@ def test_stage_diff_preview_is_bounded(tmp_path, capsys, monkeypatch):
     original = workflow.difflib.unified_diff
 
     def bounded_diff(old, new, **kwargs):
-        assert len(old) <= 100 and len(new) <= 100
+        assert len(old) == 10000 and len(new) == 10000
         yield from original(old, new, **kwargs)
 
     monkeypatch.setattr(workflow.difflib, 'unified_diff', bounded_diff)
@@ -1463,19 +1463,20 @@ def test_stage_diff_small_and_binary_files(tmp_path, capsys):
     assert 'Binary files differ (4 -> 7 bytes)' in capsys.readouterr().out
 
 
-def test_stage_diff_bounds_long_lines_and_utf8(tmp_path, capsys):
+def test_stage_diff_keeps_complete_long_utf8_lines(tmp_path, capsys):
     from chipathon2026_integration.workflow import _show_file_diff
     data, staging = tmp_path / 'data', tmp_path / 'staging'
     data.mkdir()
     staging.mkdir()
-    # The byte limit cuts through a multibyte character.
+    # Long lines remain complete; only the number of output lines is limited.
     (staging / 'file').write_text('aa' + '界' * 100000)
     (data / 'file').write_text('bb' + '界' * 100000)
     _show_file_diff('file', data, staging)
     output = capsys.readouterr().out
-    assert 'Diff truncated' in output
+    assert 'Diff truncated' not in output
     assert 'Binary files' not in output
-    assert len(output.encode()) < 132000
+    assert '-aa' + '界' * 100000 in output
+    assert '+bb' + '界' * 100000 in output
 
 
 def test_stage_reviews_and_copies_only_referenced_projects(tmp_path, monkeypatch):
@@ -2183,3 +2184,18 @@ def test_scoped_snapshot_does_not_read_unreferenced_trees(tmp_path):
     (tmp_path / 'B02').symlink_to(tmp_path / 'missing', target_is_directory=True)
     config = {'chips': [{'projects': ['A01']}]}
     assert set(staging_snapshot(tmp_path, config)) == {'A01/info.yaml'}
+
+
+def test_stage_diff_finds_changes_after_old_input_limits(tmp_path, capsys):
+    from chipathon2026_integration.workflow import _show_file_diff
+    data, staging = tmp_path / 'data', tmp_path / 'staging'
+    data.mkdir()
+    staging.mkdir()
+    prefix = ''.join(f'{index}: ' + 'x' * 512 + '\n' for index in range(200))
+    (staging / 'file').write_text(prefix + 'old late value\n')
+    (data / 'file').write_text(prefix + 'new late value\n')
+    _show_file_diff('file', data, staging)
+    output = capsys.readouterr().out
+    assert '-old late value' in output
+    assert '+new late value' in output
+    assert 'Diff truncated' not in output

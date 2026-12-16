@@ -2866,11 +2866,11 @@ invocation, including selections saved by older runs. Preserve unrelated staged
 files without proposing deletions. Download and its audit still cover all
 repository-list projects. For each
 changed project, show the latest downloaded repository commit date and ID,
-plus staged/downloaded differences. Bound each text diff preview to the first
-100 lines and at most 64 KiB of each file, and display at most 100 diff lines.
-Do not compute a full-file diff before applying these limits. If either input
-or output is truncated, show an explicit truncation notice; full files remain
-available for review and staging copies the complete approved files.
+plus staged/downloaded differences. Compare complete files, including changes
+beyond line 100 or byte 65536. Limit only the displayed diff to 100 lines per
+file, with an explicit truncation notice if additional diff output exists.
+Do not truncate input data or individual lines. Full files remain available for
+review and staging copies the complete approved files.
 Offer skip, skip all remaining updates, replace, merge, individual
 file selection, and quit. Skip all (`a`) skips the current and all remaining
 projects without further diff previews or prompts, retaining earlier approved
