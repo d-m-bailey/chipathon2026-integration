@@ -299,7 +299,8 @@ forcing the hierarchy list to be regenerated from the current layout.
 During LVS environment generation, every legacy `ppolyf_u` resistor instance
 is normalized in generated source copies irrespective of its subcircuit: the
 `R` instance name receives an `X` prefix, `W`/`L` become
-`r_width`/`r_length` when present, and a third terminal of `VSS` becomes `VDD`.
+`r_width`/`r_length` when present. All terminals, including the third terminal,
+retain their original names and case.
 Downloaded sources remain unchanged, and the
 LVS manifest records each generated copy and its hashes.
 The integration output identifies every updated secondary-ESD subcircuit and

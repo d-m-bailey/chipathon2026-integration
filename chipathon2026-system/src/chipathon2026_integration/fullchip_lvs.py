@@ -1074,10 +1074,7 @@ def _normalize_legacy_lvs_devices(text: str) -> tuple[str, dict[str, Any]]:
             parameters = re.sub(
                 r"(?i)(?<![\w])L(?=\s*=)", "r_length", parameters
             )
-            third_terminal = (
-                "VDD" if match.group(5).casefold() == "vss"
-                else match.group(5)
-            )
+            third_terminal = match.group(5)
             parameter_text = f" {parameters}" if parameters else ""
             body = (
                 f"{match.group(1)}X{match.group(2)} {match.group(3)} "

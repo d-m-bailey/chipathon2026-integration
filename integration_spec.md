@@ -2131,8 +2131,8 @@ is started.
 Before LVS, normalize every `ppolyf_u` SPICE instance whose name starts with
 `R`, irrespective of its containing subcircuit. Prefix the instance name with
 `X`, rename a `W` parameter to `r_width` and an `L` parameter to `r_length`
-when present, and change the third terminal from `VSS` to `VDD` only when that
-terminal is exactly `VSS` (case-insensitive). Preserve all other terminals and
+when present. Preserve every terminal exactly as written, including the third
+terminal and its case; never substitute `VDD` for `VSS`. Preserve all other
 parameters. Do not modify downloaded data. Write a generated
 source copy below `LVS_BUILD_ROOT/sources/<TEAM>`, make the derived project
 configuration reference that copy, and record source/generated hashes and the
