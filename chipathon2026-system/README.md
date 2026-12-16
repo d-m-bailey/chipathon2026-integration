@@ -998,3 +998,9 @@ matching SPICE subcircuit through the LVS_ROOT technology configuration.
 Legacy `C... n1 n2 $[mim_1p0fF] l=... w=...` sources are converted in generated
 copies to `XC... n1 n2 cap_mim_2f0_m4m5_noshield c_width=... c_length=...`.
 Terminal names, parameter values and other parameters are preserved.
+
+Integration sanitizes GDS subcell names containing punctuation such as periods,
+parentheses or commas. ASCII letters/digits, `_`, `$` and `=` are preserved;
+collisions receive deterministic hash suffixes. Source-to-final mappings are
+recorded in the chip cell-name JSON, and source GDS files remain untouched.
+No fab-specific maximum length is imposed until that requirement is available.

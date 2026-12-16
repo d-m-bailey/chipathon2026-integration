@@ -3490,3 +3490,20 @@ comments and unrelated models unchanged, and avoid reconverting X instances.
 Record conversion counts/subcircuits and report progress for mim_1p0fF alongside
 existing legacy conversions. As with those conversions, modify generated source
 copies only and make the derived LVS configurations reference them.
+
+Integrated GDS cell names use the conservative supported character set of
+ASCII letters, digits, underscore, dollar and equals; the first character is a
+letter, underscore or dollar. Preserve permitted `$` and `=` characters. Replace
+other characters (including periods, parentheses, commas, spaces and non-ASCII
+characters) with underscores; prepend an underscore if required for the first
+character. Do not infer a maximum name length without fabrication requirements.
+Apply sanitization during project/padring subcell namespacing, to logo supporting
+cells, and to other exported subcells before GDS write. Preserve already-safe
+names. Resolve collisions deterministically with an original-name-derived hash
+suffix, reserving existing safe names first, independently of source cell order.
+Rename by cell identity so all hierarchy references remain connected and geometry
+is unchanged. Record project source-to-final names and any additional final-layout
+renames in the cell-name map. Keep public, LVS and integrated project top names
+consistent with generated DEF/Verilog; reject unsafe protected top names rather
+than silently making those artifacts inconsistent. Validate names/uniqueness
+in both unfilled and filled streams. Invalidate prior chip caches for this change.

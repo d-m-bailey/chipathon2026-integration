@@ -1,6 +1,7 @@
 """KLayout batch helper for full-chip project inspection and GDS assembly."""
 
 import csv
+import hashlib
 import json
 import os
 import re
@@ -99,17 +100,60 @@ def require_unique_cell_names(layout, context):
         raise RuntimeError("%s introduced a destination cell-name collision" % context)
 
 
+SAFE_CELL_NAME = re.compile(r'^[A-Za-z_$][A-Za-z0-9_$=]*$')
+
+
+def sanitize_cell_names(layout, requested=None, protected=()):
+    """Rename by cell index so all references follow; reserve already-safe names."""
+    cells = list(layout.each_cell())
+    originals = {cell.cell_index(): cell.name for cell in cells}
+    desired = {index: (requested or {}).get(index, name) for index, name in originals.items()}
+    bases = {}
+    for index, name in desired.items():
+        base = re.sub(r'[^A-Za-z0-9_$=]', '_', name)
+        if not base or not re.match(r'[A-Za-z_$]', base[0]):
+            base = '_' + base
+        bases[index] = originals[index] if originals[index] in protected else base
+    fixed = {index for index in originals if originals[index] == bases[index]}
+    assigned = {index: bases[index] for index in fixed}
+    used = set(assigned.values())
+    for index in sorted(set(originals) - fixed, key=lambda item: originals[item]):
+        base = bases[index]
+        target = base
+        counter = 0
+        while target in used:
+            digest = hashlib.sha256((originals[index] + ':' + str(counter)).encode()).hexdigest()[:12]
+            target = base + '__' + digest
+            counter += 1
+        assigned[index] = target
+        used.add(target)
+    changed = [index for index in originals if originals[index] != assigned[index]]
+    # Avoid KLayout silently inventing names while swapping occupied cell names.
+    for index in changed:
+        temporary = '__chipathon_rename_%d' % index
+        while layout.cell(temporary) is not None:
+            temporary += '_'
+        layout.cell(index).name = temporary
+    for index in changed:
+        layout.cell(index).name = assigned[index]
+    return [{'source_name': originals[index], 'destination_name': assigned[index]}
+            for index in sorted(changed, key=lambda item: originals[item])]
+
+
+def require_safe_cell_names(layout):
+    invalid = sorted(cell.name for cell in layout.each_cell() if not SAFE_CELL_NAME.fullmatch(cell.name))
+    if invalid:
+        raise RuntimeError('Invalid exported layout cell names: ' + ', '.join(invalid))
+
+
 def namespace_source_cells(layout, top, prefix):
-    renamed = []
-    prefix_text = prefix + "__"
-    for cell in layout.each_cell():
-        if cell.cell_index() == top.cell_index():
-            continue
-        original = cell.name
-        final = original if original.casefold().startswith(prefix_text.casefold()) else prefix_text + original
-        cell.name = final
-        renamed.append({"source_name": original, "destination_name": final})
-    return renamed
+    originals = {cell.cell_index(): cell.name for cell in layout.each_cell()}
+    prefix_text = prefix + '__'
+    requested = {index: name if name.casefold().startswith(prefix_text.casefold()) else prefix_text + name
+                 for index, name in originals.items() if index != top.cell_index()}
+    sanitize_cell_names(layout, requested=requested, protected=(top.name,))
+    return [{'source_name': name, 'destination_name': layout.cell(index).name}
+            for index, name in originals.items() if index != top.cell_index()]
 
 
 def resolve_project_cell_arrays(layout, top, context):
@@ -186,6 +230,7 @@ def add_logos(layout, lvs_top, specification):
     for cell in source.each_cell():
         if cell.name not in selected:
             cell.name = '__chipathon_logo__' + cell.name
+    sanitize_cell_names(source)
     for item in placements:
         cell = layout.create_cell(item['cell'])
         cell.copy_tree(source.cell(item['cell']))
@@ -408,6 +453,9 @@ def build_gds(manifest, output):
     )
     # Populate the hierarchy used by fill calculations before writing unfilled GDS.
     add_logos(final_layout, final_top, manifest["logos"])
+    protected = [manifest['chip_name'], lvs_cell_name] + [item['integrated_top'] for item in name_map]
+    final_cell_renames = sanitize_cell_names(final_layout, protected=protected)
+    require_safe_cell_names(final_layout)
     require_unique_cell_names(final_layout, "final 0.001-micron conversion")
 
     options = pya.SaveLayoutOptions()
@@ -421,6 +469,7 @@ def build_gds(manifest, output):
     tops = [cell.name for cell in check.top_cells()]
     if tops != [manifest["chip_name"]]:
         raise RuntimeError("exported GDS top cells are %s, expected only %s" % (tops, manifest["chip_name"]))
+    require_safe_cell_names(check)
     names = [cell.name for cell in check.each_cell()]
     if len(names) != len(set(names)):
         raise RuntimeError("exported GDS contains duplicate cell names")
@@ -448,6 +497,7 @@ def build_gds(manifest, output):
         "projects": name_map,
         "exported_cells": names,
         "logos": manifest["logos"],
+        "sanitized_cells": final_cell_renames,
     })
 
 
@@ -463,6 +513,7 @@ def validate_final_gds(filename, chip_name):
         raise RuntimeError(
             "filled GDS top cells are %s, expected only %s" % (tops, chip_name)
         )
+    require_safe_cell_names(layout)
     names = [cell.name for cell in layout.each_cell()]
     if len(names) != len(set(names)):
         raise RuntimeError("filled GDS contains duplicate cell names")

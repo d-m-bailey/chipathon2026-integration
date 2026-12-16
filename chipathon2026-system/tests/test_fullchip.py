@@ -563,3 +563,53 @@ def test_top_verilog_places_core_qualifier_before_bus_indices(tmp_path, io_type)
         assert f'.{slot}(A54_cmd_data[{index}])' in text
         assert f'.{slot}_Y(A54_cmd_data__CORE[{index}])' in text
         assert f'A54_cmd_data[{index}]__CORE' not in text
+
+
+def test_gds_cell_name_sanitization_preserves_hierarchy_and_allowed_symbols(tmp_path):
+    import shutil
+    import subprocess
+    from chipathon2026_integration.paths import SYSTEM_ROOT
+    klayout = shutil.which('klayout')
+    if not klayout:
+        pytest.skip('KLayout is required for GDS name verification')
+    helper = SYSTEM_ROOT / 'scripts/fullchip_gds.py'
+    script = tmp_path / 'names.py'
+    output = tmp_path / 'safe.gds'
+    script.write_text(f'''
+import pya
+from pathlib import Path
+exec(compile(Path({str(helper)!r}).read_text().split("\\nmode_value =")[0], {str(helper)!r}, 'exec'))
+def build(reverse=False):
+    layout=pya.Layout()
+    top=layout.create_cell('A49_top')
+    names=['gf180mcu.cap_mim(L=10.000,W=15.000)', 'bad name', 'bad-name',
+           'A49__bad_name', 'TEXT$12', 'width=10', '123leaf']
+    for name in reversed(names) if reverse else names:
+        cell=layout.create_cell(name)
+        cell.shapes(layout.layer(81,0)).insert(pya.Box(0,0,10,10))
+        top.insert(pya.CellInstArray(cell.cell_index(),pya.Trans(100,200)))
+    before=pya.Region(top.begin_shapes_rec(layout.layer(81,0)))
+    mapping=namespace_source_cells(layout,top,'A49')
+    after=pya.Region(top.begin_shapes_rec(layout.layer(81,0)))
+    assert (before ^ after).is_empty()
+    assert len(list(top.each_inst())) == len(names)
+    require_safe_cell_names(layout)
+    require_unique_cell_names(layout,'sanitization')
+    return layout, {{entry['source_name']:entry['destination_name'] for entry in mapping}}
+layout,mapping=build()
+assert mapping['gf180mcu.cap_mim(L=10.000,W=15.000)'] == 'A49__gf180mcu_cap_mim_L=10_000_W=15_000_'
+assert mapping['TEXT$12'] == 'A49__TEXT$12'
+assert mapping['width=10'] == 'A49__width=10'
+assert mapping['A49__bad_name'] == 'A49__bad_name'
+assert len(set(mapping.values())) == len(mapping)
+assert mapping == build(True)[1], 'collision handling must not depend on source cell order'
+assert sanitize_cell_names(layout) == [], 'sanitization must be idempotent'
+layout.write({str(output)!r})
+check=pya.Layout()
+check.read({str(output)!r})
+require_safe_cell_names(check)
+assert [cell.name for cell in check.top_cells()] == ['A49_top']
+assert len(list(check.cell('A49_top').each_inst())) == 7
+''')
+    result = subprocess.run([klayout, '-b', '-r', str(script)], capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stdout + result.stderr

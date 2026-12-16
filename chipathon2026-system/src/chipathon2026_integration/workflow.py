@@ -476,7 +476,7 @@ def chip_fingerprint(chip, config, staging, state):
             if not logo.is_absolute():
                 logo = Path(config['_cwd']) / logo
         logo_libraries[str(logo.resolve())] = layout_sha256(logo) if logo.is_file() else None
-    inputs = {'version': 8, 'gds': layouts, 'logo_libraries': logo_libraries,
+    inputs = {'version': 9, 'gds': layouts, 'logo_libraries': logo_libraries,
               'files': {name: content_sha256(staging / name)
                         if Path(name).suffix.lower() in ('.gds', '.gdsii') else digest
                         for name, digest in state['staged_hashes'].items()
