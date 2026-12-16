@@ -15,7 +15,7 @@ import xml.etree.ElementTree as ET
 
 from .errors import IntegrationError
 from .layout_hash import content_sha256, layout_sha256
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 
 
 def reconcile_drc(record, expected_reports=()):
@@ -104,11 +104,34 @@ def lvs_input_fingerprint(staging, team, modified, generated, project_files, run
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
 
+def concurrent_checks(tasks, update):
+    """Coordinate two check processes on the owning worker's display row."""
+    results = {}
+    if not tasks:
+        return results
+    def status(names):
+        update('drc & lvs checking' if len(names) == 2 else next(iter(names)) + ' checking')
+    with ThreadPoolExecutor(max_workers=len(tasks)) as executor:
+        status(tasks)
+        pending = {executor.submit(task): name for name, task in tasks.items()}
+        while pending:
+            done, _ = wait(pending, return_when=FIRST_COMPLETED)
+            for future in done:
+                name = pending.pop(future)
+                try:
+                    results[name] = future.result()
+                except Exception as exc:
+                    results[name] = exc
+            if pending:
+                status(set(pending.values()))
+    return results
+
+
 class Display:
     def __init__(self, teams, mode='auto', jobs=4, chips=None, active_statuses=None):
         self.rows = dict.fromkeys(teams)
         self.chips = chips
-        self.active_statuses = active_statuses or ('auditing', 'drc checking', 'lvs checking')
+        self.active_statuses = active_statuses or ('auditing', 'drc checking', 'lvs checking', 'drc & lvs checking')
         self.lock = threading.Lock()
         self.drawn = False
         self.emitted = {}
@@ -137,7 +160,7 @@ class Display:
         line = f'{team} [{status}]'
         if team in self.active:
             minutes = int(max(0, time.monotonic() - self.started[team]) // 60)
-            line += f' elapsed {minutes // 60:02}:{minutes % 60:02}'
+            line += f' elapsed time {minutes // 60:02}:{minutes % 60:02}'
         if self.terminal:
             if not self.drawn:
                 sys.stdout.write('\r\n' * self.slots)
@@ -405,15 +428,17 @@ def validate_projects(config, staging, run, state, values, report):
             isolated = {**config, '_quiet': True, 'commands': {phase_name: templates}}
             try:
                 commands(isolated, phase_name, local, run, state)
-                result[phase] = 'pass'
-                result['artifacts'][phase] = {str(path): hashlib.sha256(path.read_bytes()).hexdigest()
-                                              for path in artifact_paths if path.is_file()}
+                with STATE_LOCK:
+                    result[phase] = 'pass'
+                    result['artifacts'][phase] = {str(path): hashlib.sha256(path.read_bytes()).hexdigest()
+                                                  for path in artifact_paths if path.is_file()}
                 return True
             except (OSError, ValueError) as exc:
-                result[phase] = 'fail'
-                result['artifacts'][phase] = {str(path): hashlib.sha256(path.read_bytes()).hexdigest()
-                                              for path in artifact_paths if path.is_file()}
-                result[f'{phase}_error'] = str(exc)
+                with STATE_LOCK:
+                    result[phase] = 'fail'
+                    result['artifacts'][phase] = {str(path): hashlib.sha256(path.read_bytes()).hexdigest()
+                                                  for path in artifact_paths if path.is_file()}
+                    result[f'{phase}_error'] = str(exc)
                 return False
         display.update(team, 'auditing')
         if not execute('audit', audit_commands):
@@ -429,11 +454,23 @@ def validate_projects(config, staging, run, state, values, report):
             display.update(team, result['status'])
             return False
         persist()
-        if not reuse_drc:
-            display.update(team, 'drc checking')
-            result['status'] = 'drc checking'
+        def update_checks(status):
+            result['status'] = status
+            display.update(team, status)
             persist()
-        passed = execute('drc', drc_commands)
+        tasks = {}
+        passed = execute('drc', drc_commands) if reuse_drc else None
+        lvs_passed = execute('lvs', lvs_commands) if lvs_commands and reuse_lvs else None
+        if not reuse_drc:
+            tasks['drc'] = lambda: execute('drc', drc_commands)
+        if lvs_commands and not reuse_lvs:
+            tasks['lvs'] = lambda: execute('lvs', lvs_commands)
+        checked = concurrent_checks(tasks, update_checks)
+        for value in checked.values():
+            if isinstance(value, Exception):
+                raise value
+        passed = checked.get('drc', passed)
+        lvs_passed = checked.get('lvs', lvs_passed)
         outcome = 'passed' if passed else drc_cache.get('outcome') if reuse_drc else None
         if not passed and not reuse_drc:
             for command in drc_commands:
@@ -471,11 +508,7 @@ def validate_projects(config, staging, run, state, values, report):
         failures = [] if passed else ['drc fail' if result['drc'] == 'fail' else 'drc error']
         persist()
         if lvs_commands:
-            if not reuse_lvs:
-                result['status'] = 'lvs checking'
-                display.update(team, 'lvs checking')
-                persist()
-            if not execute('lvs', lvs_commands):
+            if not lvs_passed:
                 failures.append('lvs fail')
             with STATE_LOCK:
                 result['artifacts']['lvs'] = {**result['artifacts'].get('lvs', {}), **{entry['log']: hashlib.sha256(Path(entry['log']).read_bytes()).hexdigest()

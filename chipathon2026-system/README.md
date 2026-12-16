@@ -1004,3 +1004,10 @@ parentheses or commas. ASCII letters/digits, `_`, `$` and `=` are preserved;
 collisions receive deterministic hash suffixes. Source-to-final mappings are
 recorded in the chip cell-name JSON, and source GDS files remain untouched.
 No fab-specific maximum length is imposed until that requirement is available.
+
+DRC and LVS now run concurrently within each project/chip worker, after audit
+(projects) or integration (chips) passes. Both finish even if one fails. Each
+worker shows `[drc & lvs checking] elapsed time HH:MM`, switching to the single
+remaining check without resetting the timer. Cached checks are not shown active.
+The jobs limit bounds project/chip workers, each with up to two active checks.
+Chip DRC/project-marker comparisons remain diagnostic and no longer gate LVS.

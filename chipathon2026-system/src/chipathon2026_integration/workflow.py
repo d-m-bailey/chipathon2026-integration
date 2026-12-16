@@ -1050,21 +1050,21 @@ def execute(args) -> None:
                     for lock in locks:
                         lock.acquire()
                     try:
-                        inherited_failure = False
-                        for phase in phases:
-                            label = {'integrate': 'integrating', 'top_drc': 'drc checking',
-                                     'top_lvs': 'lvs checking'}[phase]
-                            display.update(chip['name'], label)
-                            try:
-                                commands({**config, '_quiet': True}, phase, local, run, state)
-                            except ValueError as exc:
-                                if phase != 'top_drc' or not inherited_chip_drc(chip, config, local, run, state):
-                                    raise
-                                # Retain the DRC failure, but collect LVS diagnostics as well.
-                                inherited_failure = True
-                                with STATE_LOCK:
-                                    build_errors.append(str(exc))
-                        display.update(chip['name'], 'failed' if inherited_failure else 'completed')
+                        display.update(chip['name'], 'integrating')
+                        commands({**config, '_quiet': True}, 'integrate', local, run, state)
+                        from .staging_checks import concurrent_checks
+                        tasks = {}
+                        for name, phase in [('drc', 'top_drc'), ('lvs', 'top_lvs')]:
+                            if chip_outcome(config, state, chip['name'], phase) != 'pass':
+                                tasks[name] = lambda phase=phase: commands(
+                                    {**config, '_quiet': True}, phase, local, run, state)
+                        checked = concurrent_checks(tasks, lambda status: display.update(chip['name'], status))
+                        failures = [str(value) for value in checked.values() if isinstance(value, Exception)]
+                        if chip_outcome(config, state, chip['name'], 'top_drc') == 'fail':
+                            inherited_chip_drc(chip, config, local, run, state)
+                        with STATE_LOCK:
+                            build_errors.extend(failures)
+                        display.update(chip['name'], 'failed' if failures else 'completed')
                     except (IntegrationError, OSError, ValueError, KeyError, TypeError) as exc:
                         display.update(chip['name'], 'failed')
                         with STATE_LOCK:
@@ -1078,7 +1078,7 @@ def execute(args) -> None:
             display = Display([chip['name'] for chip in affected],
                               config.get('_progress', config.get('progress', 'auto')),
                               jobs=jobs,
-                              active_statuses=('integrating', 'drc checking', 'lvs checking'))
+                              active_statuses=('integrating', 'drc checking', 'lvs checking', 'drc & lvs checking'))
             display.start()
             try:
                 parallel_tasks([task(chip, ['integrate', 'top_drc', 'top_lvs'], display)

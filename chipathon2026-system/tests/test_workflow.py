@@ -37,8 +37,12 @@ def test_order_and_resume(tmp_path):
     assert (tmp_path / 'integration-data/A01/info.yaml').read_text() == 'new'
     assert invoke('build') == 0
     assert invoke('build') == 0
-    assert (tmp_path / 'order').read_text().splitlines() == [
-        'download', 'audit', 'audit', 'project_drc', 'project_lvs', 'integrate', 'top_drc', 'top_lvs']
+    order = (tmp_path / 'order').read_text().splitlines()
+    assert order[:3] == ['download', 'audit', 'audit']
+    assert set(order[3:5]) == {'project_drc', 'project_lvs'}
+    assert order[5] == 'integrate'
+    assert set(order[6:]) == {'top_drc', 'top_lvs'}
+    assert len(order) == 8
 
 
 def test_review_hash_guard(tmp_path):
@@ -57,7 +61,9 @@ def test_staged_hash_guard(tmp_path):
     assert invoke('stage') == 0
     (tmp_path / 'integration-data/A01/info.yaml').write_text('modified')
     assert invoke('build') == 1
-    assert (tmp_path / 'order').read_text().splitlines() == ['download', 'audit', 'audit', 'project_drc', 'project_lvs']
+    order = (tmp_path / 'order').read_text().splitlines()
+    assert order[:3] == ['download', 'audit', 'audit']
+    assert sorted(order[3:]) == ['project_drc', 'project_lvs']
 
 
 def test_project_lvs_failure_does_not_block_build(tmp_path):
@@ -898,7 +904,7 @@ def test_progress_dumb_terminal_uses_only_changed_status_lines(monkeypatch):
     display.update('A01', 'auditing')
     display.update('B02', 'auditing')
     display.update('A01', 'passed')
-    assert terminal.getvalue().splitlines() == ['A01 [auditing] elapsed 00:00', 'B02 [auditing] elapsed 00:00', 'A01 [passed]']
+    assert terminal.getvalue().splitlines() == ['A01 [auditing] elapsed time 00:00', 'B02 [auditing] elapsed time 00:00', 'A01 [passed]']
     assert '\033' not in terminal.getvalue()
 
 
@@ -1260,7 +1266,7 @@ def test_standalone_lvs_checker_uses_modified_project_config(tmp_path, monkeypat
     assert ensured == [root]
 
 
-def test_stage_audit_drc_lvs_stay_on_same_worker_and_cache_lvs_inputs(tmp_path, monkeypatch):
+def test_stage_audit_then_concurrent_drc_lvs_and_cache_lvs_inputs(tmp_path, monkeypatch):
     import threading
     from chipathon2026_integration.staging_checks import validate_projects
     from chipathon2026_integration import workflow
@@ -1278,12 +1284,15 @@ def test_stage_audit_drc_lvs_stay_on_same_worker_and_cache_lvs_inputs(tmp_path, 
     config = {'chips': [], '_jobs': 2, 'commands': {'staging_audit': [['audit']],
         'project_drc': [['drc']], 'project_lvs': [['lvs', '--config', '{project_lvs_config}']]}}
     calls = []
+    check_barriers = {team: threading.Barrier(2) for team in ('A01', 'B02')}
     barrier = threading.Barrier(2)
     def commands(config, phase, values, run, state):
         team = values['team']
         calls.append((team, phase, threading.get_ident()))
         if phase == 'staging_audit':
             barrier.wait(timeout=5)
+        if phase in ('project_drc', 'project_lvs'):
+            check_barriers[team].wait(timeout=5)
         if phase == 'project_lvs':
             assert Path(values['project_lvs_config']).read_text() == 'modified config'
     monkeypatch.setattr(workflow, 'commands', commands)
@@ -1291,10 +1300,11 @@ def test_stage_audit_drc_lvs_stay_on_same_worker_and_cache_lvs_inputs(tmp_path, 
     validate_projects(config, staging, tmp_path, state, {}, report)
     for team in ['A01', 'B02']:
         own = [entry for entry in calls if entry[0] == team]
-        assert [entry[1] for entry in own] == ['staging_audit', 'project_drc', 'project_lvs']
-        assert len({entry[2] for entry in own}) == 1
+        assert own[0][1] == 'staging_audit'
+        assert {entry[1] for entry in own[1:]} == {'project_drc', 'project_lvs'}
+        assert own[1][2] != own[2][2]
         assert state['project_checks'][team]['lvs'] == 'pass'
-    assert len({entry[2] for entry in calls}) == 2
+    assert len({entry[2] for entry in calls if entry[1] == 'staging_audit'}) == 2
     count = len(calls)
     validate_projects(config, staging, tmp_path, state, {}, report)
     assert len(calls) == count
@@ -1321,8 +1331,10 @@ def test_new_run_skip_all_updates_still_validates_existing_staging(tmp_path, mon
     assert state['project_checks']['A01']['drc'] == 'pass'
     assert state['project_checks']['A01']['lvs'] == 'pass'
     assert (staged / 'info.yaml').read_text() == 'locally maintained metadata'
-    assert (tmp_path / 'order').read_text().splitlines() == [
-        'download', 'audit', 'audit', 'project_drc', 'project_lvs']
+    order = (tmp_path / 'order').read_text().splitlines()
+    assert order[:3] == ['download', 'audit', 'audit']
+    assert set(order[3:]) == {'project_drc', 'project_lvs'}
+    assert len(order) == 5
 
 
 def test_new_run_no_differences_still_validates_existing_staging(tmp_path, monkeypatch):
@@ -1615,7 +1627,7 @@ def test_build_output_is_logged_and_summary_groups_chip_results(tmp_path, capsys
     assert 'Chip other: DRC pass; LVS pass' in capsys.readouterr().out
 
 
-def test_build_failure_prints_summary_and_skipped_checks(tmp_path, capsys):
+def test_build_drc_failure_still_reports_concurrent_lvs(tmp_path, capsys):
     run, invoke = setup(tmp_path)
     config_path = tmp_path / 'workflow.yaml'
     config = yaml.safe_load(config_path.read_text())
@@ -1633,8 +1645,8 @@ def test_build_failure_prints_summary_and_skipped_checks(tmp_path, capsys):
         'ERROR: Build tasks failed:',
         f'  top_drc-chip--0 failed (3); see {run}/top_drc-chip--0.log']
     assert 'PRIVATE-FAILURE' not in output
-    assert 'Chip chip: DRC fail; LVS not run\n  A01 [passed]' in output
-    assert 'top_lvs' not in (tmp_path / 'order').read_text()
+    assert 'Chip chip: DRC fail; LVS pass\n  A01 [passed]' in output
+    assert 'top_lvs' in (tmp_path / 'order').read_text()
     assert 'PRIVATE-FAILURE' in (run / 'top_drc-chip--0.log').read_text()
 
 
@@ -1650,22 +1662,22 @@ def test_worker_elapsed_refresh_and_slot_reuse(monkeypatch):
             display = staging_checks.Display(['A01', 'B02'], mode=mode, jobs=1,
                 active_statuses=('auditing', 'integrating', 'drc checking'))
             display.update('A01', first_status)
-            assert 'elapsed 00:00' in output.getvalue()
+            assert 'elapsed time 00:00' in output.getvalue()
             now[0] += 60
             display.refresh()
-            assert f'A01 [{first_status}] elapsed 00:01' in output.getvalue()
+            assert f'A01 [{first_status}] elapsed time 00:01' in output.getvalue()
             display.update('A01', 'drc checking')
-            assert 'A01 [drc checking] elapsed 00:01' in output.getvalue()
+            assert 'A01 [drc checking] elapsed time 00:01' in output.getvalue()
             now[0] += 3600
             display.refresh()
-            assert 'elapsed 01:01' in output.getvalue()
+            assert 'elapsed time 01:01' in output.getvalue()
             display.update('A01', 'passed')
             display.update('B02', first_status)
             start = len(output.getvalue())
             now[0] += 60
             display.refresh()
             refreshed = output.getvalue()[start:]
-            assert 'B02' in refreshed and 'elapsed 00:01' in refreshed
+            assert 'B02' in refreshed and 'elapsed time 00:01' in refreshed
             assert 'A01' not in refreshed
             display.finish()
             finished = output.getvalue()
@@ -1777,6 +1789,7 @@ def test_chip_drc_starts_before_other_integration_finishes(tmp_path, monkeypatch
     original = workflow.commands
     other_integrating, first_drc = threading.Event(), threading.Event()
     events = []
+    check_barriers = {name: threading.Barrier(2) for name in ('chip', 'other')}
     def command(config, phase, values, run, state):
         if phase not in ('integrate', 'top_drc', 'top_lvs'):
             return original(config, phase, values, run, state)
@@ -1787,6 +1800,8 @@ def test_chip_drc_starts_before_other_integration_finishes(tmp_path, monkeypatch
                 assert first_drc.wait(5), 'Other integration blocked the first chip DRC'
             else:
                 assert other_integrating.wait(5)
+        if phase in ('top_drc', 'top_lvs'):
+            check_barriers[chip].wait(timeout=5)
         with workflow.STATE_LOCK:
             events.append((chip, phase))
             state['steps'][f'{phase}-{chip}--0'] = {'status': 'pass', 'returncode': 0}
@@ -1796,7 +1811,9 @@ def test_chip_drc_starts_before_other_integration_finishes(tmp_path, monkeypatch
     assert invoke('build') == 0
     assert events.index(('chip', 'top_drc')) < events.index(('other', 'integrate'))
     for chip in ('chip', 'other'):
-        assert [phase for name, phase in events if name == chip] == ['integrate', 'top_drc', 'top_lvs']
+        own = [phase for name, phase in events if name == chip]
+        assert own[0] == 'integrate'
+        assert set(own[1:]) == {'top_drc', 'top_lvs'}
         assert json.loads((run / 'chips' / chip / 'status.json').read_text())['status'] == 'pass'
 
 
@@ -1899,7 +1916,8 @@ def test_project_checks_reuse_timestamp_only_gds_rewrites(tmp_path, monkeypatch)
               'project_drc': [['drc']], 'project_lvs': [['lvs', '--config', '{project_lvs_config}']]}}
     state = {'steps': {}}
     validate_projects(config, staging, tmp_path, state, {}, report)
-    assert phases == ['staging_audit', 'project_drc', 'project_lvs']
+    assert phases[0] == 'staging_audit'
+    assert set(phases[1:]) == {'project_drc', 'project_lvs'}
     phases.clear()
     layout.write_bytes(gds(timestamp=2))
     validate_projects(config, staging, tmp_path, state, {}, report)
@@ -1909,10 +1927,11 @@ def test_project_checks_reuse_timestamp_only_gds_rewrites(tmp_path, monkeypatch)
     phases.clear()
     layout.write_bytes(gds(coordinate=100))
     validate_projects(config, staging, tmp_path, state, {}, report)
-    assert phases == ['staging_audit', 'project_drc', 'project_lvs']
+    assert phases[0] == 'staging_audit'
+    assert set(phases[1:]) == {'project_drc', 'project_lvs'}
 
 
-def test_chip_lvs_runs_only_for_matching_project_drc_categories(tmp_path, monkeypatch):
+def test_chip_lvs_runs_concurrently_regardless_of_drc_categories(tmp_path, monkeypatch):
     from chipathon2026_integration import workflow
     original_audit = workflow.audit_staging
     # Equal totals with different rule counts must not qualify.
@@ -1949,12 +1968,12 @@ raise SystemExit(1 if sys.argv[2] == 'violations' else 2)
             project_report.unlink()
         monkeypatch.setattr(workflow, 'audit_staging', lambda *args: None)
         assert invoke('build') == 1  # DRC failures remain failures, even when LVS runs.
-        assert ('top_lvs' in (case / 'order').read_text().splitlines()) == (scenario == 'match')
+        assert 'top_lvs' in (case / 'order').read_text().splitlines()
         decision = json.loads((run / 'chips/chip/drc-comparison.json').read_text())
         assert decision['matched'] == (scenario == 'match')
         status = json.loads((run / 'chips/chip/status.json').read_text())
         assert status['drc'] == 'fail'
-        assert status['lvs'] == ('pass' if scenario == 'match' else 'not run')
+        assert status['lvs'] == 'pass'
 
 
 def test_chip_drc_comparison_sums_multiple_project_reports(tmp_path):
@@ -2199,3 +2218,35 @@ def test_stage_diff_finds_changes_after_old_input_limits(tmp_path, capsys):
     assert '-old late value' in output
     assert '+new late value' in output
     assert 'Diff truncated' not in output
+
+
+def test_concurrent_check_display_tracks_both_completion_orders(monkeypatch):
+    import io
+    import threading
+    from chipathon2026_integration.staging_checks import Display, concurrent_checks
+    for mode in ('plain', 'tty'):
+        for slow in ('drc', 'lvs'):
+            output = io.StringIO()
+            monkeypatch.setattr(sys, 'stdout', output)
+            display = Display(['project_or_chip'], mode=mode, jobs=1)
+            started = threading.Barrier(2)
+            release_slow = threading.Event()
+            statuses = []
+            def check(name):
+                started.wait(timeout=5)  # Proves both checks execute concurrently.
+                if name == slow:
+                    assert release_slow.wait(5)
+                return name
+            def update(status):
+                statuses.append(status)
+                display.update('project_or_chip', status)
+                if status == slow + ' checking':
+                    release_slow.set()
+            results = concurrent_checks({'drc': lambda: check('drc'), 'lvs': lambda: check('lvs')}, update)
+            assert results == {'drc': 'drc', 'lvs': 'lvs'}
+            assert statuses == ['drc & lvs checking', slow + ' checking']
+            assert len(display.workers) == 1
+            assert '[drc & lvs checking] elapsed time 00:00' in output.getvalue()
+            assert f'[{slow} checking] elapsed time 00:00' in output.getvalue()
+            display.update('project_or_chip', 'passed')
+            display.finish()
