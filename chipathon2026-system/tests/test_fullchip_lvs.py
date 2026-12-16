@@ -1158,3 +1158,33 @@ def test_resistor_conversion_preserves_third_terminal_spelling():
         normalized, _ = _normalize_legacy_lvs_devices(source)
         assert normalized == f'XR1 a b {terminal} ppolyf_u r_width=2u r_length=3u\n'
         assert _normalize_legacy_lvs_devices(normalized)[0] == normalized
+
+
+@pytest.mark.parametrize('suffix', ['', '`'])
+def test_legacy_mim_model_tag_conversion(suffix):
+    source = f'CSTO01 VSS VOUT $[mim_1p0fF] l=26.73u w=26.73u{suffix}\n'
+    expected = 'XCSTO01 VSS VOUT cap_mim_2f0_m4m5_noshield c_width=26.73u c_length=26.73u\n'
+    normalized, updates = _normalize_legacy_lvs_devices(source)
+    assert normalized == expected
+    assert updates['mim_1p0fF'] == {'instances_changed': 1, 'subcircuits_updated': ['<top-level>']}
+    assert _normalize_legacy_lvs_devices(normalized)[0] == expected
+
+
+def test_legacy_mim_conversion_preserves_nodes_other_parameters_and_original(tmp_path, capsys):
+    from chipathon2026_integration.fullchip_lvs import _prepare_lvs_source
+    source = tmp_path / 'original.spice'
+    original = ('.subckt cap VSS out\n'
+                'c1 vss out $[MIM_1P0FF] L={length * 2} W=3u m=4\n'
+                '* C2 a b $[mim_1p0fF] l=1u w=2u\n'
+                'C3 a b $[other_model] l=1u w=2u\n.ends cap\n')
+    source.write_text(original)
+    generated = tmp_path / 'generated.spice'
+    path, changes = _prepare_lvs_source(source, generated)
+    assert path == generated
+    assert source.read_text() == original
+    text = generated.read_text()
+    assert 'Xc1 vss out cap_mim_2f0_m4m5_noshield c_width=3u c_length={length * 2} m=4' in text
+    assert '* C2 a b $[mim_1p0fF] l=1u w=2u' in text
+    assert 'C3 a b $[other_model] l=1u w=2u' in text
+    assert changes['updates']['mim_1p0fF']['subcircuits_updated'] == ['cap']
+    assert 'updated mim_1p0fF instances' in capsys.readouterr().out

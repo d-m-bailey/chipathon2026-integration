@@ -994,3 +994,7 @@ Full-chip assembly also places `DUMMY_NMOS_3p3` at (30,250) µm under `_lvs`.
 The full-chip padring Verilog adds `dummy_nmos_3v3 nmos_1 (.VSS(VSS));` and
 connects a declared `VSS` wire to the existing primary ground node. Supply the
 matching SPICE subcircuit through the LVS_ROOT technology configuration.
+
+Legacy `C... n1 n2 $[mim_1p0fF] l=... w=...` sources are converted in generated
+copies to `XC... n1 n2 cap_mim_2f0_m4m5_noshield c_width=... c_length=...`.
+Terminal names, parameter values and other parameters are preserved.
