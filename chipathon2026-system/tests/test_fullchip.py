@@ -538,3 +538,28 @@ def test_fullchip_dummy_nmos_uses_existing_primary_ground(tmp_path, monkeypatch)
                                     tmp_path / 'ring.cfg', [])
     assert 'dummy_nmos_3v3' not in path.read_text()
     assert 'wire VSS;' not in path.read_text()
+
+
+@pytest.mark.parametrize('io_type', ['input_cmos', 'input_schmitt'])
+def test_top_verilog_places_core_qualifier_before_bus_indices(tmp_path, io_type):
+    from chipathon2026_integration.virtual_def import BLOCK_VARIANTS
+    request = ProjectRequest('A54', 'A', 'NW')
+    slots = BLOCK_VARIANTS['A'].slots[:8]
+    artifacts = SimpleNamespace(
+        request=request,
+        pins=tuple({'name': f'cmd_data[{index}]', 'io_type': io_type} for index in range(8)),
+        interface={'pins': [{'physical_pad_slot': slot, 'project_pin': f'cmd_data[{index}]',
+                             'cell_terminal': 'Y'} for index, slot in enumerate(slots)]},
+        interface_path=tmp_path / 'interface.yaml')
+    placement = SimpleNamespace(artifacts=artifacts, integrated_top='A54_user_top', transformed_slots=slots)
+    chip = ChipRequest('demo', _base_chip(tmp_path), 10, (request,))
+    output = tmp_path / 'demo.v'
+    write_top_verilog(output, chip, [placement])
+    text = output.read_text()
+    assert 'wire [7:0] A54_cmd_data__CORE;' in text
+    assert 'inout [7:0] A54_cmd_data;' in text
+    assert '.cmd_data(A54_cmd_data__CORE)' in text
+    for index, slot in enumerate(slots):
+        assert f'.{slot}(A54_cmd_data[{index}])' in text
+        assert f'.{slot}_Y(A54_cmd_data__CORE[{index}])' in text
+        assert f'A54_cmd_data[{index}]__CORE' not in text

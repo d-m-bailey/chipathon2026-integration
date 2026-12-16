@@ -1639,7 +1639,11 @@ An input cell's external physical PAD net and project-facing `Y` net must not
 be shorted merely because both derive from the same participant pad name. The
 external port and GDS label retain `<team>_<pad>`, while the structural wrapper
 uses a distinct internal net such as `<team>_<pad>__CORE` to connect padring
-terminal `Y` to the project's bare `<pad>` port. Direct power, ground, and
+terminal `Y` to the project's bare `<pad>` port. For bus signals, insert
+`__CORE` before the trailing index: `A54_cmd_data__CORE[7]`, never
+`A54_cmd_data[7]__CORE`. Group these internal bits into a vector declaration
+(e.g. `wire [7:0] A54_cmd_data__CORE;`) and use the same names in integrated
+DEF nets, padring connections and project bus connections. Direct power, ground, and
 analog pad connections remain intentionally common.
 
 The structural Verilog hierarchy and integrated GDS hierarchy must contain the

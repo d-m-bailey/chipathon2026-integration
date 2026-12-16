@@ -735,6 +735,9 @@ def _interface_net(placement: Placement, pin: dict[str, Any]) -> str:
         and source_pad.get("io_type") in {"input_cmos", "input_schmitt"}
         and pin.get("cell_terminal") == "Y"
     ):
+        bus = BUS_SIGNAL_RE.fullmatch(net)
+        if bus:
+            return f"{bus.group('base')}__CORE[{bus.group('index')}]"
         return net + "__CORE"
     return net
 
