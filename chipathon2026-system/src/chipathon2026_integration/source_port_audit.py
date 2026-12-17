@@ -18,15 +18,22 @@ from .package_lvs import SPICE_INCLUDE
 
 def expected_ports(pins, layout_texts):
     names = []
+    bases = {}
+    aliases = []
     for pin in pins:
+        start = len(names)
         if pin.pad_type in ('power', 'ground', 'analog'):
             names.append(_project_pin_name(pin.name))
         else:
             names.extend(_project_terminal_name(pin.pad_type, pin.name, terminal)
                          for terminal in CELL_PROJECT_TERMINALS[IO_CELLS[pin.pad_type]])
+        for name in names[start:]:
+            bases[name] = pin.name
+        if pin.pad_type in ('bidirectional', 'bidirectional_24ma'):
+            aliases.append(_project_terminal_name(pin.pad_type, pin.name, 'A'))
     if len(names) != len(set(names)):
         raise ConfigError('duplicate names in the generated DEF interface')
-    return set(resolve_layout_text_case(names, layout_texts).values())
+    return set(resolve_layout_text_case(names, layout_texts, base_names=bases, output_aliases=aliases).values())
 
 
 def integer(expression, parameters, stack=()):

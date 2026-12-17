@@ -540,7 +540,7 @@ def test_fullchip_dummy_nmos_uses_existing_primary_ground(tmp_path, monkeypatch)
     assert 'wire VSS;' not in path.read_text()
 
 
-@pytest.mark.parametrize('io_type', ['input_cmos', 'input_schmitt'])
+@pytest.mark.parametrize('io_type', ['input_cmos', 'input_schmitt', 'bidirectional'])
 def test_top_verilog_places_core_qualifier_before_bus_indices(tmp_path, io_type):
     from chipathon2026_integration.virtual_def import BLOCK_VARIANTS
     request = ProjectRequest('A54', 'A', 'NW')
@@ -549,7 +549,7 @@ def test_top_verilog_places_core_qualifier_before_bus_indices(tmp_path, io_type)
         request=request,
         pins=tuple({'name': f'cmd_data[{index}]', 'io_type': io_type} for index in range(8)),
         interface={'pins': [{'physical_pad_slot': slot, 'project_pin': f'cmd_data[{index}]',
-                             'cell_terminal': 'Y'} for index, slot in enumerate(slots)]},
+                             'cell_terminal': 'A' if io_type == 'bidirectional' else 'Y'} for index, slot in enumerate(slots)]},
         interface_path=tmp_path / 'interface.yaml')
     placement = SimpleNamespace(artifacts=artifacts, integrated_top='A54_user_top', transformed_slots=slots)
     chip = ChipRequest('demo', _base_chip(tmp_path), 10, (request,))
@@ -561,7 +561,8 @@ def test_top_verilog_places_core_qualifier_before_bus_indices(tmp_path, io_type)
     assert '.cmd_data(A54_cmd_data__CORE)' in text
     for index, slot in enumerate(slots):
         assert f'.{slot}(A54_cmd_data[{index}])' in text
-        assert f'.{slot}_Y(A54_cmd_data__CORE[{index}])' in text
+        terminal = 'A' if io_type == 'bidirectional' else 'Y'
+        assert f'.{slot}_{terminal}(A54_cmd_data__CORE[{index}])' in text
         assert f'A54_cmd_data[{index}]__CORE' not in text
 
 

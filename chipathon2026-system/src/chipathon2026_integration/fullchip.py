@@ -732,8 +732,11 @@ def _interface_net(placement: Placement, pin: dict[str, Any]) -> str:
     net = prefix_name(team, project_pin)
     if (
         source_pad is not None
-        and source_pad.get("io_type") in {"input_cmos", "input_schmitt"}
-        and pin.get("cell_terminal") == "Y"
+        and ((source_pad.get("io_type") in {"input_cmos", "input_schmitt"}
+              and pin.get("cell_terminal") == "Y")
+             or (source_pad.get("io_type") in {"bidirectional", "bidirectional_24ma"}
+                 and pin.get("cell_terminal") == "A"
+                 and project_pin == source_pad["name"]))
     ):
         bus = BUS_SIGNAL_RE.fullmatch(net)
         if bus:

@@ -331,7 +331,7 @@ def validate_projects(config, staging, run, state, values, report):
                           if name == 'staging_checks.py' or
                           (phase == 'audit' and name in ('gds_project_audit.py', 'klayout_gds_inspect.py', 'source_port_audit.py',
                                                        'fullchip_lvs.py', 'virtual_def.py', 'constants.py', 'lvs.py',
-                                                       'defparse.py', 'package_lvs.py')) or
+                                                       'defparse.py', 'package_lvs.py', 'signal_names.py')) or
                           (phase == 'drc' and name == 'workflow_check.py')}
             payload = {'files': project_files,
                        'commands': templates, 'pdk': pdk_files, 'code': phase_code, 'tools': tools}

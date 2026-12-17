@@ -680,8 +680,7 @@ def control_signals_for_pin(pin: Pin) -> tuple[str, ...]:
 def is_recognized_control_text(text: str, pins: list[Pin]) -> bool:
     """Return True for optional control text belonging to a configured pad.
 
-    Control-text matching is case-insensitive across the complete derived
-    control name.
+    Control suffix matching ignores case; the configured base must match exactly.
 
     If the configured pad already ends in a bus index, the control suffix is
     inserted before that index:
@@ -698,41 +697,16 @@ def is_recognized_control_text(text: str, pins: list[Pin]) -> bool:
     Recognizing a control only prevents it from being reported as unmatched.
     Required data-port matching remains case-sensitive.
     """
-    text_folded = text.casefold()
-
+    from .signal_names import layout_matches, split_bus
     for pin in pins:
-        _, pin_index = split_trailing_bus_index(pin.name)
-
         for control in control_signals_for_pin(pin):
-            canonical = derive_signal_name(pin.name, control)
-            canonical_folded = canonical.casefold()
-
-            if text_folded == canonical_folded:
+            if layout_matches(pin.name, control, [text]):
                 return True
-
-            # The extra [index] form is only valid when the configured pad is
-            # scalar.  A bus-indexed configured pad already carries its own
-            # index in the canonical derived name.
-            if pin_index is None:
-                prefix_folded = canonical_folded + "["
-                if text_folded.startswith(prefix_folded) and text.endswith("]"):
-                    index = text[len(canonical) + 1:-1]
-                    if index.isdigit():
-                        return True
-
+            stem, index = split_bus(text)
+            if split_bus(pin.name)[1] == '' and index and layout_matches(pin.name, control, [stem]):
+                return True
     return False
 
-
-def find_case_insensitive_name(
-    expected: str,
-    text_names: set[str],
-) -> str | None:
-    """Return the actual matching layout-text name, ignoring case."""
-    expected_folded = expected.casefold()
-    for text in text_names:
-        if text.casefold() == expected_folded:
-            return text
-    return None
 
 
 def filter_layout_text_counts(
@@ -783,8 +757,14 @@ def match_pins_to_text(
             out_name = derive_signal_name(pin.name, "OUT")
 
             if text_names is not None:
-                in_match = find_case_insensitive_name(in_name, text_names)
-                out_match = find_case_insensitive_name(out_name, text_names)
+                from .signal_names import layout_matches
+                in_matches = layout_matches(pin.name, 'IN', text_names)
+                out_matches = layout_matches(pin.name, 'OUT', text_names, bare_alias=True)
+                in_match = next(iter(in_matches)) if len(in_matches) == 1 else None
+                out_match = next(iter(out_matches)) if len(out_matches) == 1 else None
+                for matches in (in_matches, out_matches):
+                    if len(matches) > 1:
+                        errors.append('ambiguous layout names for ' + pin.name + ': ' + ', '.join(sorted(matches)))
 
                 # Account for the actual layout-text spelling/case that matched.
                 if in_match is not None:

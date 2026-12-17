@@ -408,8 +408,8 @@ class TextMatchingTests(unittest.TestCase):
         pins = [audit.Pin("qspi_io[3]", "bidirectional")]
         texts = OrderedDict([
             ("qspi_io_IN[3]", 1),
-            ("QSPI_IO_ie[3]", 1),
-            ("qSpI_iO_PdRv1[3]", 1),
+            ("qspi_io_ie[3]", 1),
+            ("qspi_io_PdRv1[3]", 1),
         ])
         result = audit.match_pins_to_text(pins, texts)
         self.assertEqual(result.fields["bidirectional"], "1:qspi_io[3]")
@@ -430,9 +430,9 @@ class TextMatchingTests(unittest.TestCase):
         pins = [audit.Pin("DATA", "bidirectional")]
         texts = OrderedDict([
             ("DATA_IN", 1),
-            ("data_ie", 1),
-            ("Data_Oe", 1),
-            ("dAtA_pDrV1", 1),
+            ("DATA_ie", 1),
+            ("DATA_Oe", 1),
+            ("DATA_pDrV1", 1),
         ])
         result = audit.match_pins_to_text(pins, texts)
         self.assertEqual(result.fields["bidirectional"], "1:DATA")
@@ -443,8 +443,8 @@ class TextMatchingTests(unittest.TestCase):
         pins = [audit.Pin("DATA", "bidirectional")]
         texts = OrderedDict([
             ("DATA_OUT", 1),
-            ("data_ie[7]", 1),
-            ("DaTa_Oe[0]", 1),
+            ("DATA_ie[7]", 1),
+            ("DATA_Oe[0]", 1),
             ("DATA_pdrv0[12]", 1),
         ])
         result = audit.match_pins_to_text(pins, texts)
@@ -456,8 +456,8 @@ class TextMatchingTests(unittest.TestCase):
         pins = [audit.Pin("CLK", "input_cmos")]
         texts = OrderedDict([
             ("CLK", 1),
-            ("clk_pu", 1),
-            ("ClK_pD[7]", 1),
+            ("CLK_pu", 1),
+            ("CLK_pD[7]", 1),
         ])
         result = audit.match_pins_to_text(pins, texts)
         self.assertEqual(result.fields["input_cmos"], "1:CLK")
@@ -467,7 +467,7 @@ class TextMatchingTests(unittest.TestCase):
     def test_data_port_matching_is_case_insensitive(self):
         pins = [audit.Pin("DATA", "bidirectional")]
         texts = OrderedDict([
-            ("data_in", 1),
+            ("DATA_in", 1),
             ("DATA_IE", 1),
         ])
         result = audit.match_pins_to_text(pins, texts)
@@ -478,7 +478,7 @@ class TextMatchingTests(unittest.TestCase):
     def test_data_out_matching_is_case_insensitive(self):
         pins = [audit.Pin("DATA", "bidirectional")]
         texts = OrderedDict([
-            ("DaTa_OuT", 1),
+            ("DATA_OuT", 1),
         ])
         result = audit.match_pins_to_text(pins, texts)
         self.assertEqual(result.fields["bidirectional"], "1:DATA")
@@ -488,7 +488,7 @@ class TextMatchingTests(unittest.TestCase):
     def test_bus_indexed_data_matching_is_case_insensitive(self):
         pins = [audit.Pin("qspi_io[2]", "bidirectional")]
         texts = OrderedDict([
-            ("QSPI_IO_in[2]", 1),
+            ("qspi_io_in[2]", 1),
         ])
         result = audit.match_pins_to_text(pins, texts)
         self.assertEqual(result.fields["bidirectional"], "1:qspi_io[2]")
@@ -647,3 +647,13 @@ def test_row_reports_invalid_verilog_names_even_when_gds_inspection_fails(tmp_pa
         message = f"pin {name!r} is invalid without a Verilog backslash escape"
         assert message in errors
         assert message in row["errors"]
+
+
+def test_matching_requires_exact_base_case():
+    pins = [audit.Pin('DATA', 'bidirectional')]
+    wrong = audit.match_pins_to_text(pins, OrderedDict([('data_out', 1), ('data_oe', 1)]))
+    assert wrong.errors
+    assert wrong.unmatched_names == ['data_oe', 'data_out']
+    valid = audit.match_pins_to_text(pins, OrderedDict([('DATA', 1), ('DATA_in', 1), ('DATA_oe', 1)]))
+    assert valid.errors == []
+    assert valid.unmatched_names == []

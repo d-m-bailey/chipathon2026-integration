@@ -253,9 +253,9 @@ def test_layout_text_case_resolution_rejects_conflicting_layout_case():
         resolve_layout_text_case(["DATA_OE"], ["DATA_OE", "DATA_oe"])
 
 
-def test_layout_text_case_resolution_rejects_expected_name_collision():
-    with pytest.raises(ConfigError, match="case-insensitive collision"):
-        resolve_layout_text_case(["DATA_OE", "data_oe"], [])
+def test_layout_text_case_resolution_preserves_distinct_base_case():
+    assert resolve_layout_text_case(["DATA_OE", "data_oe"], []) == {
+        "DATA_OE": "DATA_OE", "data_oe": "data_oe"}
 
 
 @pytest.mark.parametrize("name", ["DATA[0", "DATA0]", "DATA[0]bad", "DATA[][0]", "[0]"])
@@ -366,3 +366,13 @@ def test_project_def_preserves_differential_pin_signs(tmp_path, name):
     assert _project_pin_name(name) == name
     assert _project_pin_name(name, "PU") == f"{name}_PU"
     assert _project_pin_name("Vin-") != _project_pin_name("Vin+")
+
+
+def test_layout_resolution_exact_base_and_bare_bidir_alias():
+    defaults = ['DATA_OUT[0]', 'DATA_IN[0]', 'DATA_OE[0]']
+    kwargs = dict(base_names={name: 'DATA[0]' for name in defaults},
+                  output_aliases=['DATA_OUT[0]'])
+    assert resolve_layout_text_case(defaults, ['DATA[0]', 'DATA_in[0]', 'DATA_oe[0]'], **kwargs) == dict(zip(defaults, ['DATA[0]', 'DATA_in[0]', 'DATA_oe[0]']))
+    assert resolve_layout_text_case(defaults, ['data[0]', 'data_in[0]', 'data_oe[0]'], **kwargs) == dict(zip(defaults, defaults))
+    with pytest.raises(ConfigError, match='conflicting top-cell layout text'):
+        resolve_layout_text_case(defaults, ['DATA[0]', 'DATA_OUT[0]'], **kwargs)

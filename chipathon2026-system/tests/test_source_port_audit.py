@@ -87,7 +87,7 @@ END DESIGN
 
 def test_case_resolution_and_missing_top_failures(tmp_path):
     setup(tmp_path,'.subckt core reset reset_pu reset_pd\n.ends\n')
-    pins = [Pin('RESET','input_cmos')]
+    pins = [Pin('reset','input_cmos')]
     assert errors(tmp_path,pins,texts=['reset','reset_pu','reset_pd']) == []
     assert errors(tmp_path,pins)
     (tmp_path/'top.spice').write_text('.subckt different reset reset_pu reset_pd\n.ends\n')
@@ -148,3 +148,13 @@ def test_missing_sources_globs_and_includes_are_silently_skipped(tmp_path, capsy
     messages=errors(tmp_path,[Pin('VSS','ground')])
     assert len(messages) == 1
     assert "TOP_SOURCE 'core' not found" in messages[0]
+
+
+def test_source_ports_follow_bare_bidir_layout_alias(tmp_path):
+    pins = [Pin('DATA[0]', 'bidirectional')]
+    texts = ['DATA[0]', 'DATA_in[0]', 'DATA_oe[0]']
+    names = expected_ports(pins, texts)
+    assert 'DATA[0]' in names and 'DATA_OUT[0]' not in names
+    assert 'DATA_in[0]' in names and 'DATA_oe[0]' in names
+    setup(tmp_path, '.subckt core ' + ' '.join(sorted(names)) + '\n.ends core\n')
+    assert errors(tmp_path, pins, texts=texts) == []

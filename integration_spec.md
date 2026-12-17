@@ -708,30 +708,24 @@ Before finalizing project-interface names, the generator examines text objects
 placed directly in the top cell of the project GDS selected by `LAYOUT_FILE`.
 Text in referenced lower-level cells is not a top-level signal declaration and
 is ignored. Direct top-cell text may be considered on any GDS layer because a
-candidate is relevant only when its complete logical name matches an expected
-generated signal case-insensitively.
+candidate is relevant only when its configured base name matches exactly,
+including case, and its terminal suffix matches without regard to case.
 
-For each expected signal:
+For each expected signal, use the unique matching top-cell layout spelling in
+the generated DEF pin/net, interface metadata, and corresponding Verilog
+project port. If there is no match, retain the default spelling; audits still
+validate required layout and source ports. Repeated identical text is allowed.
+Distinct matching spellings are ambiguous and must fail generation.
 
-* if no top-cell text matches case-insensitively, use the default spelling;
-* if one exact spelling matches, use that complete layout spelling in the
-  generated project DEF and every corresponding generated Verilog interface;
-* repeated text objects with the same exact spelling are permitted;
-* two or more distinct spellings that compare equal case-insensitively are a
-  conflict and generation must fail.
-
-Thus, top-cell text `DATA_oe` overrides default `DATA_OE`, and `DATA_ie`
-overrides `DATA_IE`. The generated DEF and corresponding Verilog pins must then
-use `DATA_oe` and `DATA_ie` exactly. If both `DATA_OE` and `DATA_oe` occur in
-the top cell, generation fails rather than choosing one. Bus spelling is
-handled identically: layout text `DATA_oe[0]` overrides default `DATA_OE[0]`
-without flattening or moving the index.
-
-Case-insensitive collisions between two different expected generated signals
-are also errors, even if the layout contains no matching text. Interface
-mapping metadata records both the default generated name and the final
-layout-resolved spelling so that DEF, Verilog, and layout-name audits use the
-same decision.
+For bidirectional pads only, the bare base name also matches the `_OUT` (A)
+terminal. When that alias is present, DEF and Verilog use the bare base name.
+It never aliases `_IN` (Y). The core-side output net remains separate from the
+external pad net. For example, `DATA`, `DATA_in`, and `DATA_oe` resolve the
+corresponding interface names exactly as written. `data` cannot match `DATA`.
+Suffixes precede any unchanged bus index: `DATA[0]` can replace `DATA_OUT[0]`,
+and `DATA_oe[0]` can replace `DATA_OE[0]`. Both `DATA` and `DATA_OUT`, or both
+`DATA_OE` and `DATA_oe`, are ambiguous. Duplicate resolved interface names are
+errors. Metadata records both default and resolved names.
 
 Pin rectangles come from the actual named PINS geometry in the generated
 padring DEF. They must not be positioned again from I/O-cell placement or LEF
@@ -2708,21 +2702,23 @@ checks.
 #### **32.4 Top-level text and interface matching**
 
 Only text placed directly in `TOP_LAYOUT` participates. Unique spelling and
-occurrence count are retained. Matching is case-insensitive while the actual
-layout spelling remains diagnostic. Text containing `.` is ignored before
+occurrence count are retained. Base names match case exactly; terminal
+suffixes match without regard to case, with the layout spelling used by DEF
+and Verilog. Text containing `.` is ignored before
 unmatched processing.
 
 Power, ground, and analog each require exactly one direct text name equal to
 the configured pin name. Input CMOS and Schmitt pads require the configured
 base name as their data port. Bidirectional pads recognize names derived by
 inserting `_IN` and `_OUT` before any trailing bus index; at least one of those
-two data names is required and both are accounted for when present.
+two data names or the bare base name is required. The bare name aliases only
+`_OUT`; all matching names follow the resolution and ambiguity rules above.
 
 Optional digital control names are recognized but never required. A control
 suffix is inserted before a trailing `[<decimal-index>]`. Recognized controls
 include the terminals applicable to the selected GF180 I/O macro, including
 `IE`, `OE`, `PU`, `PD`, `PDRV0`, `PDRV1`, `SL`, and `CS`. Scalar and indexed
-forms are accepted case-insensitively. An index after the suffix, a nondecimal
+forms accept either suffix case while preserving exact base-name case. An index after the suffix, a nondecimal
 index, an inapplicable terminal, or a name belonging to another configured pad
 is not recognized.
 

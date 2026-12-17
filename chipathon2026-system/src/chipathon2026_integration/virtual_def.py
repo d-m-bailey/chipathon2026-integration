@@ -8,6 +8,8 @@ from typing import Any, Iterable
 
 import yaml
 
+from .signal_names import layout_matches, split_bus
+
 from .block_data import BLOCK_DATA_PATH, BLOCK_VARIANTS, BlockVariant, load_block_variants
 from .constants import CELL_PROJECT_TERMINALS, GROUND_CELL, POWER_CELL, SPEC_BLOB_SHA
 from .defparse import DefComponent, DefPin, DefRect, load_def
@@ -284,32 +286,32 @@ def _project_terminal_name(io_type: str, user_name: str, terminal: str) -> str:
     return _project_pin_name(user_name, terminal)
 
 
-def resolve_layout_text_case(default_names: Iterable[str], layout_texts: Iterable[str]) -> dict[str, str]:
-    """Resolve generated interface names against direct top-cell GDS text."""
-    defaults = tuple(default_names)
-    default_groups: dict[str, list[str]] = {}
+def resolve_layout_text_case(default_names: Iterable[str], layout_texts: Iterable[str],
+                             *, base_names=None, output_aliases=()) -> dict[str, str]:
+    """Resolve exact base spelling and suffix case, including bidirectional OUT aliases."""
+    defaults, texts = tuple(default_names), tuple(layout_texts)
+    if any(not isinstance(value, str) for value in texts):
+        raise ConfigError('project GDS top-cell text values must be strings')
+    if len(defaults) != len(set(defaults)):
+        raise ConfigError('duplicate generated project pins')
+    resolved = {}
     for name in defaults:
-        default_groups.setdefault(name.casefold(), []).append(name)
-    collisions = [names for names in default_groups.values() if len(set(names)) > 1]
-    if collisions:
-        rendered = ", ".join("/".join(sorted(set(names))) for names in collisions)
-        raise ConfigError(f"case-insensitive collision between generated project pins: {rendered}")
-
-    text_groups: dict[str, set[str]] = {}
-    for value in layout_texts:
-        if not isinstance(value, str):
-            raise ConfigError("project GDS top-cell text values must be strings")
-        text_groups.setdefault(value.casefold(), set()).add(value)
-
-    resolved: dict[str, str] = {}
-    for name in defaults:
-        spellings = text_groups.get(name.casefold(), set())
-        if len(spellings) > 1:
-            raise ConfigError(
-                f"conflicting top-cell layout text spellings for project pin {name!r}: "
-                + ", ".join(repr(value) for value in sorted(spellings))
-            )
-        resolved[name] = next(iter(spellings)) if spellings else name
+        stem, index = split_bus(name)
+        if base_names is not None:
+            base = base_names[name]
+        else:
+            # Compatibility for direct callers; generation supplies explicit bases.
+            match = re.fullmatch(r'(.*)_(PU|PD|IE|OE|CS|SL|PDRV0|PDRV1|IN|OUT)', stem, re.I)
+            base = match.group(1) + index if match else name
+        base_stem, _ = split_bus(base)
+        qualifier = None if name == base else stem[len(base_stem) + 1:]
+        matches = layout_matches(base, qualifier, texts, bare_alias=name in output_aliases)
+        if len(matches) > 1:
+            raise ConfigError(f'conflicting top-cell layout text spellings for project pin {name!r}: '
+                              + ', '.join(repr(value) for value in sorted(matches)))
+        resolved[name] = next(iter(matches)) if matches else name
+    if len(resolved.values()) != len(set(resolved.values())):
+        raise ConfigError('layout matching produces duplicate generated project pins')
     return resolved
 
 
@@ -414,7 +416,9 @@ def generate_project_def(
             })
 
     resolved_names = resolve_layout_text_case(
-        (pin["default_name"] for pin in pin_defs), layout_texts
+        (pin["default_name"] for pin in pin_defs), layout_texts,
+        base_names={pin["default_name"]: pin["user_pin_name"] for pin in pin_defs},
+        output_aliases=[pin["default_name"] for pin in pin_defs if pin["terminal"] == "A"]
     )
     for pin in pin_defs:
         pin["name"] = resolved_names[pin["default_name"]]
