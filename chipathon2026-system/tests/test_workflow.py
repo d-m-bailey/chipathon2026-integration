@@ -572,6 +572,8 @@ def test_project_def_cli_requests_only_integration_variants(tmp_path, monkeypatc
                 root.mkdir(parents=True, exist_ok=True)
                 (root / f'{team}_{variant}.def').write_text('DEF')
                 (root / f'{team}_{variant}_interface.yaml').write_text('interface')
+                (root / f'{team}_{variant}_stub.v').write_text('verilog stub')
+                (root / f'{team}_{variant}_stub.spice').write_text('spice stub')
     monkeypatch.setattr(cli.subprocess, 'run', build)
     monkeypatch.setenv('CHIPATHON_BLOCK_DATA', str(tmp_path / 'custom.blocks'))
     assert cli.main(['chip.yaml', '--output-dir', str(tmp_path)]) == 0
@@ -602,6 +604,8 @@ def test_def_freshness_tracks_gds_geometry_and_missing_outputs(tmp_path, monkeyp
         root.mkdir(parents=True, exist_ok=True)
         (root / 'A43_ACV.def').write_text('DEF')
         (root / 'A43_ACV_interface.yaml').write_text('interface')
+        (root / 'A43_ACV_stub.v').write_text('verilog stub')
+        (root / 'A43_ACV_stub.spice').write_text('spice stub')
     monkeypatch.setattr(cli.subprocess, 'run', build)
     arguments = ['chip.yaml', '--output-dir', str(tmp_path / 'out'), '--tech-pdk', str(tmp_path / 'pdk')]
     assert cli.main(arguments) == 0

@@ -15,6 +15,7 @@ from .lef import parse_lef_files, validate_project_terminals
 from .lvs import get_layout_file, load_lvs_config, resolve_project_data
 from .padring_cfg import audit_physical_template, generate_padring_config, safe_identifier, write_mapping
 from .padring_runner import build_padring_command, required_lef_paths, run_padring
+from .interface_stubs import write_interface_stubs
 from .defparse import load_def
 from .virtual_def import (
     BLOCK_VARIANTS,
@@ -32,6 +33,9 @@ def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="Chipathon 2026 GF180 padframe integration tools")
     p.add_argument("--spec-sha", action="store_true", help="print the pinned live-spec blob SHA and exit")
     sub = p.add_subparsers(dest="command")
+
+    s = sub.add_parser("generate-interface-stubs", help="write Verilog and SPICE stubs beside a project DEF")
+    s.add_argument("project_def", type=Path)
 
     s = sub.add_parser("validate-info", help="validate participant info.yaml")
     s.add_argument("info_yaml", type=Path)
@@ -118,6 +122,11 @@ def main(argv: list[str] | None = None) -> int:
         parser().print_help()
         return 2
     try:
+        if args.command == "generate-interface-stubs":
+            for path in write_interface_stubs(args.project_def):
+                print(f"Wrote interface stub: {path}")
+            return 0
+
         if args.command == "validate-info":
             info = load_info(args.info_yaml)
             pins = validate_pins(info)
@@ -278,6 +287,7 @@ def main(argv: list[str] | None = None) -> int:
                     layout_texts=layout_texts,
                 )
                 output.write_text(text, encoding="utf-8")
+                write_interface_stubs(output)
                 interface_map.write_text(yaml.safe_dump(metadata, sort_keys=False), encoding="utf-8")
                 print(f"Wrote project DEF:    {output}")
                 print(f"Wrote interface map:  {interface_map}")
@@ -371,6 +381,7 @@ def main(argv: list[str] | None = None) -> int:
                 project_path = variant_dir / f"{args.team_code}_{variant.code}.def"
                 interface_path = variant_dir / f"{args.team_code}_{variant.code}_interface.yaml"
                 project_path.write_text(project_text, encoding="utf-8")
+                write_interface_stubs(project_path)
                 interface_path.write_text(yaml.safe_dump(interface, sort_keys=False), encoding="utf-8")
                 print(f"Wrote {variant.code} project DEF: {project_path}")
             print(f"Wrote variant selection: {selection_path}")

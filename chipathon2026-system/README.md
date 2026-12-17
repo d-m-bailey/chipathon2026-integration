@@ -1041,3 +1041,13 @@ When configured base names overlap through an `_OUT` suffix (such as `rxd`
 and `rxd_out`), their bidirectional outputs must use the bare names. Explicit
 `rxd_OUT` and `rxd_out_OUT` layout labels are prohibited; the exact configured
 base `rxd_out` remains valid. This also applies before bus indices.
+
+Project DEF generation also writes `<def-stem>_stub.v` and
+`<def-stem>_stub.spice` in the DEF directory. The module/subcircuit name is the
+DEF design name; ports follow the resolved DEF terminals. Verilog groups
+contiguous indexed terminals into packed buses and uses DEF directions.
+To generate stubs from an existing DEF, run:
+
+```sh
+chipathon-integrate generate-interface-stubs path/to/project.def
+```

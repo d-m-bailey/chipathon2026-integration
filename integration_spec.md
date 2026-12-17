@@ -3602,3 +3602,17 @@ use the bare configured names, even without matching layout text. For example,
 `rxd_out_OUT`. A text exactly equal to a configured base remains legal as that
 base; other explicit output spellings for these signals fail generation and
 audit with the offending names. Apply this rule to every member of a chain.
+
+
+### Project source interface stubs
+
+Whenever a project DEF is generated, write `<def-stem>_stub.v` and
+`<def-stem>_stub.spice` beside it. These empty interfaces use the DEF DESIGN
+name and its resolved PINS names, preserving case and layout aliases. Verilog
+uses the project-side DEF directions and groups contiguous trailing indexed
+terminals into packed `[highest:lowest]` ports, including nonzero ranges and
+single-bit buses. Reject sparse buses, scalar/bus collisions, and mixed
+directions within a bus rather than inventing terminals. Escape Verilog
+identifiers when required. SPICE lists each scalar or indexed DEF terminal
+individually in DEF order on `.subckt` continuation lines, followed by `.ends`.
+Provide `generate-interface-stubs <project.def>` for existing DEF files.

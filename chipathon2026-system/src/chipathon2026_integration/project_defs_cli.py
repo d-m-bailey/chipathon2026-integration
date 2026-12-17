@@ -69,7 +69,8 @@ def input_fingerprint(args, chip, project) -> dict:
     # Only modules involved in canonical DEF/interface generation.
     generator_modules = ('cli.py', 'virtual_def.py', 'lef.py', 'defparse.py',
                          'padring_cfg.py', 'padring_runner.py', 'info.py',
-                         'constants.py', 'block_data.py')
+                         'constants.py', 'block_data.py', 'signal_names.py',
+                         'interface_stubs.py', 'fullchip.py')
     paths.extend(SYSTEM_ROOT / 'src/chipathon2026_integration' / name for name in generator_modules)
     paths.append(SYSTEM_ROOT / 'scripts/measure_project_gds.py')
     return {'files': {str(path.resolve()): hashlib.sha256(path.read_bytes()).hexdigest()
@@ -120,7 +121,9 @@ def main(argv: list[str] | None = None) -> int:
             pair = f'{project.team}/{project.variant}'
             root = args.output_dir / project.team / 'project_defs' / project.variant
             outputs = [root / f'{project.team}_{project.variant}.def',
-                       root / f'{project.team}_{project.variant}_interface.yaml']
+                       root / f'{project.team}_{project.variant}_interface.yaml',
+                       root / f'{project.team}_{project.variant}_stub.v',
+                       root / f'{project.team}_{project.variant}_stub.spice']
             stamp = root / '.def_build.json'
             fingerprint = input_fingerprint(args, chip, project)
             previous = None
@@ -141,7 +144,7 @@ def main(argv: list[str] | None = None) -> int:
             stamp.unlink(missing_ok=True)
             subprocess.run(build_command(args, [pair]), text=True, check=True)
             if not all(path.is_file() for path in outputs):
-                raise IntegrationError(f'Project DEF generation did not produce the DEF/interface pair: {pair}')
+                raise IntegrationError(f'Project DEF generation did not produce the DEF/interface/stub files: {pair}')
             # A newly built padring executable can change the input fingerprint.
             fingerprint = input_fingerprint(args, chip, project)
             write_stamp(stamp, fingerprint, outputs)
