@@ -282,6 +282,16 @@ def validate_projects(config, staging, run, state, values, report):
                 command.extend(['-o', str(directory / 'audit.csv')])
             if any(Path(arg).name == 'chipathon-audit' for arg in command) and '--strict' not in command:
                 command.append('--strict')
+            if any(Path(arg).name == 'chipathon-audit' for arg in command) and '--project-def-root' not in command:
+                roots = [run / 'padframes']
+                for definition in config['commands'].get('project_defs', []):
+                    if '--output-dir' in definition:
+                        root = Path(definition[definition.index('--output-dir') + 1].format_map(local))
+                        roots.insert(0, root if root.is_absolute() else Path(config.get('_cwd', '.')) / root)
+                for root in roots:
+                    if (root / team / 'project_defs').is_dir():
+                        command.extend(['--project-def-root', str(root)])
+                        break
             audit_commands.append(command)
         drc_commands = []
         for template in config['commands']['project_drc']:
@@ -313,10 +323,16 @@ def validate_projects(config, staging, run, state, values, report):
         for phase, templates in [('audit', audit_commands), ('drc', drc_commands)]:
             phase_code = {name: digest for name, digest in code.items()
                           if name == 'staging_checks.py' or
-                          (phase == 'audit' and name in ('gds_project_audit.py', 'klayout_gds_inspect.py')) or
+                          (phase == 'audit' and name in ('gds_project_audit.py', 'klayout_gds_inspect.py', 'source_port_audit.py',
+                                                       'fullchip_lvs.py', 'virtual_def.py', 'constants.py', 'lvs.py',
+                                                       'defparse.py', 'package_lvs.py')) or
                           (phase == 'drc' and name == 'workflow_check.py')}
             payload = {'files': project_files,
                        'commands': templates, 'pdk': pdk_files, 'code': phase_code, 'tools': tools}
+            if phase == 'audit':
+                payload['project_defs'] = {str(path): hashlib.sha256(path.read_bytes()).hexdigest()
+                    for command in audit_commands if '--project-def-root' in command
+                    for path in (Path(command[command.index('--project-def-root') + 1]) / team / 'project_defs').glob('*/*.def')}
             fingerprints[phase] = (gds_sha256 if phase == 'drc' else
                                    hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest())
         if lvs_commands:

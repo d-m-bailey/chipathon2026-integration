@@ -1011,3 +1011,11 @@ worker shows `[drc & lvs checking] elapsed time HH:MM`, switching to the single
 remaining check without resetting the timer. Cached checks are not shown active.
 The jobs limit bounds project/chip workers, each with up to two active checks.
 Chip DRC/project-marker comparisons remain diagnostic and no longer gate LVS.
+
+Audit now compares the top-level SPICE/Verilog source ports (`TOP_SOURCE`) with
+the complete project DEF interface, including controls and bus bits. Matching is
+case-sensitive; missing/extra/duplicate ports fail the audit even without
+`--strict`. The CSV and final error list describe the differences. Staged audits
+use generated DEF net names when available. Standalone audit can use
+`--project-def-root /path/to/padframes`; download audit uses the same shared
+DEF naming and pad-cell terminal rules before DEF artifacts are generated.

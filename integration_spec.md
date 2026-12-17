@@ -3507,3 +3507,45 @@ renames in the cell-name map. Keep public, LVS and integrated project top names
 consistent with generated DEF/Verilog; reject unsafe protected top names rather
 than silently making those artifacts inconsistent. Validate names/uniqueness
 in both unfilled and filled streams. Invalidate prior chip caches for this change.
+
+Project DRC and standalone LVS execute concurrently after that project's audit
+passes. Chip-level DRC and LVS execute concurrently after that chip's integration
+passes. Do not gate chip LVS launch on chip DRC outcomes or project-marker count
+comparisons; retain those comparisons as diagnostics. Wait for both results,
+including after either check fails, and preserve independent logs, fingerprints,
+caches and existing final pass/fail semantics. Audit failure still blocks both
+project checks; integration failure still blocks both chip checks. This
+supersedes sequential DRC-before-LVS ordering and the chip DRC/LVS launch gate.
+
+One owning project/chip worker coordinates both child checks and retains one
+live row. Show `drc & lvs checking` while both uncached checks are active, then
+`drc checking` or `lvs checking` after the other finishes. If only one check
+needs execution, show only that check. Cached results never appear active.
+Use `elapsed time HH:MM`, preserving the existing monotonic task timer and minute
+refresh across transitions, then clear the row for final status. The jobs limit
+still bounds project/chip workers; each may run up to two check subprocesses.
+Serialize shared result/state writes, keep per-check output directories separate,
+and do not allocate extra display rows for child check threads.
+
+Audit validates every project's TOP_SOURCE interface from configured SPICE
+and/or Verilog sources against the complete canonical project DEF net-name set.
+Use actual generated project DEF PINS/NET names when --project-def-root is given;
+otherwise derive the same interface using the shared project-DEF terminal naming,
+pad-cell terminal policy and GDS case-resolution rules. Include all selected pad
+controls, power/ground and analog signals. Require exact, case-sensitive equality:
+report missing DEF nets, extra source ports and duplicate source ports. Order
+is immaterial. Expand Verilog packed vectors into indexed bit names, supporting
+constant/parameter arithmetic ranges, ANSI and traditional port declarations.
+Use the configured TOP_SOURCE, not an assumed TOP_LAYOUT or first module.
+Resolve existing LVS config includes, variables, source file globs and recursive
+SPICE/Verilog source includes. SPICE continuation ports are supported; subcircuit
+parameters are not ports. Missing top/source files, unresolved paths or unreadable/
+unsupported interfaces are audit errors, not silently skipped checks.
+
+Staged per-project audits pass the generated DEF root when available (including
+configured project-DEF output roots). All generated variants for a project must
+agree on interface net names. Audit cache fingerprints include this checker and
+its shared naming/parsing dependencies plus the generated DEF contents. Keep
+participant source/config files untouched. Store failures in the audit CSV and
+final error list and return nonzero for source-interface failures even without
+--strict, so stage/build cannot proceed past a mismatched audit.

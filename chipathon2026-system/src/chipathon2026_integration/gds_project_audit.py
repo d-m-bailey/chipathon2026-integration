@@ -864,9 +864,12 @@ def row_for_project(
     quiet_text: bool,
     layer_properties: Path,
     std_cell_lefs: list[Path],
+    tech_pdk: Path | None = None,
+    project_def_root: Path | None = None,
 ) -> tuple[dict[str, str], Counter[str], list[str]]:
     project_errors: list[str] = []
     pins: list[Pin] = []
+    info_data = None
     readiness = {name: "?" for name in READINESS_FLAGS}
     inspection: GdsInspection | None = None
 
@@ -930,6 +933,13 @@ def row_for_project(
         print_inspection_diagnostics(
             record.team, record.top_layout, inspection, quiet_text
         )
+
+    if info_data is not None:
+        from .source_port_audit import source_port_errors
+        project_errors.extend(source_port_errors(
+            record, info_data, info_path, pins,
+            inspection.text_counts if inspection is not None else (),
+            tech_pdk=tech_pdk, project_def_root=project_def_root))
 
     match = match_pins_to_text(
         pins,
@@ -1058,6 +1068,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=Path(__file__).with_name("klayout_gds_inspect.py"),
         help="KLayout helper script",
     )
+    parser.add_argument("--project-def-root", type=Path,
+                        help="generated project DEF root; compare source ports to its exact net names")
     parser.add_argument(
         "--quiet-text",
         action="store_true",
@@ -1128,6 +1140,7 @@ def main(argv: list[str] | None = None) -> int:
                 quiet_text=args.quiet_text,
                 layer_properties=layer_properties,
                 std_cell_lefs=std_cell_lefs,
+                tech_pdk=args.tech_pdk, project_def_root=args.project_def_root,
             )
             writer.writerow(row)
             overall_totals.update(totals)
@@ -1152,7 +1165,7 @@ def main(argv: list[str] | None = None) -> int:
         for team, error in project_errors:
             print(f"  {team}: {error}")
 
-    if args.strict and project_errors:
+    if project_errors and (args.strict or any(error.startswith('source netlist') for _, error in project_errors)):
         return 1
     return 0
 
