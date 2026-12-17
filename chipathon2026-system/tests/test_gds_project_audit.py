@@ -601,7 +601,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
-def test_audit_reports_missing_configured_files_and_spice_includes(tmp_path):
+def test_audit_ignores_missing_sources_but_requires_layout(tmp_path):
     import json
 
     (tmp_path / "top.spice").write_text('.inc "missing.spice"\n.include "top.spice"\n')
@@ -616,9 +616,13 @@ def test_audit_reports_missing_configured_files_and_spice_includes(tmp_path):
         audit.ReportRecord("A01", fields={"project_root": str(tmp_path), "lvs_config": "lvs_config.json"}),
         {}, tmp_path / "info.yaml",
     )
-    assert len(errors) == 2
-    assert any("LVS_VERILOG_FILES file not found:" in error and "missing.v" in error for error in errors)
-    assert any("LVS_SPICE_FILES file not found:" in error and "missing.spice" in error for error in errors)
+    assert errors == []
+    (tmp_path / "top.gds").unlink()
+    errors = audit.lvs_file_errors(
+        audit.ReportRecord("A01", fields={"project_root": str(tmp_path), "lvs_config": "lvs_config.json"}),
+        {}, tmp_path / "info.yaml")
+    assert len(errors) == 1
+    assert "LAYOUT_FILE file not found" in errors[0]
 
 
 def test_verilog_pin_names_requiring_escapes_are_audit_errors():

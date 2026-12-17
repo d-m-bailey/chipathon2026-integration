@@ -129,12 +129,14 @@ def source_port_errors(record, info, info_path, pins, layout_texts, tech_pdk=Non
                 path = Path(expand(reference)).expanduser()
                 pattern = str(path if path.is_absolute() else parent / path)
                 paths = sorted(glob.glob(pattern)) if glob.has_magic(pattern) else [pattern]
-                if not paths: raise ConfigError(f'no source files match {reference!r}')
                 for value in paths:
                     path = Path(value).resolve()
                     if path in visited: continue
                     visited.add(path)
-                    text = path.read_text()
+                    try:
+                        text = path.read_text()
+                    except FileNotFoundError:
+                        continue
                     if key == 'LVS_SPICE_FILES':
                         ports = _spice_ports(re.sub(r';[^\n]*|\s+\$[ \t]+[^\n]*', '', text), top)
                         if ports is not None:

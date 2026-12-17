@@ -3585,3 +3585,12 @@ only selected DEF contents in that audit fingerprint. --project-def-root remains
 an explicit standalone directory-wide option; --project-def takes precedence.
 If selected variants genuinely disagree, identify the DEF filenames and their
 missing/extra net names in the diagnostic.
+
+During audit, silently skip missing source netlist files, missing recursively
+referenced source includes and source globs with no matches. TOP_SOURCE need
+only appear in one available configured source or included file; do not require
+it in every source/library. Continue exact interface comparison for discovered
+top definitions and fail if no available file defines TOP_SOURCE. Missing LVS
+configurations/layout files, unresolved variables and unreadable existing source
+files retain their errors. This supersedes audit source-file existence errors
+and unmatched-source-glob failures; LVS execution still enforces its own inputs.

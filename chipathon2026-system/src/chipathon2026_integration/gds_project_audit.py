@@ -995,7 +995,8 @@ def lvs_file_errors(record: ReportRecord, info: dict[str, Any], info_path: Path)
             return
         visited.add(path)
         if not path.is_file():
-            errors.append(f"lvs_config.json {key} file not found: {path}")
+            if key not in SOURCE_KEYS:
+                errors.append(f"lvs_config.json {key} file not found: {path}")
         elif key == "LVS_SPICE_FILES":
             pattern = r'''(?im)^\s*\.(?:include|inc)\s+(?:"([^"]+)"|'([^']+)'|([^\s]+))'''
             for match in re.finditer(pattern, path.read_text(encoding="utf-8", errors="replace")):

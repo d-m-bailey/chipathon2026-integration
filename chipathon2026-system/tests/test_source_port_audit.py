@@ -132,3 +132,19 @@ pins:
                'text': "unmatched layout text: 'wrong_signal'"}[failure]
     assert message in output.read_text()
     assert message in capsys.readouterr().out
+
+
+def test_missing_sources_globs_and_includes_are_silently_skipped(tmp_path, capsys):
+    setup(tmp_path,'.include "missing_include.spice"\n.subckt core VSS\n.ends core\n')
+    path=tmp_path/'lvs.json'
+    data=json.loads(path.read_text())
+    data['LVS_SPICE_FILES'] += ['missing.spice', '$PDK_ROOT/$PDK/libs.ref/missing/spice/*.spice']
+    data['LVS_VERILOG_FILES'] = ['missing.v']
+    path.write_text(json.dumps(data))
+    assert errors(tmp_path,[Pin('VSS','ground')]) == []
+    captured=capsys.readouterr()
+    assert captured.out == captured.err == ''
+    (tmp_path/'top.spice').unlink()
+    messages=errors(tmp_path,[Pin('VSS','ground')])
+    assert len(messages) == 1
+    assert "TOP_SOURCE 'core' not found" in messages[0]

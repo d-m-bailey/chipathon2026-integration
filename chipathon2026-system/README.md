@@ -1030,3 +1030,7 @@ Containment ignores empty/zero-area boolean remnants rather than reporting
 reversed bounding boxes. Staged source-port audit compares only the DEF variants
 selected by the current chip YAMLs. For manual audits, repeat `--project-def`
 with exact files to exclude stale variants; `--project-def-root` scans all variants.
+
+Audit silently skips missing source files/includes and unmatched source globs.
+It requires `TOP_SOURCE` in at least one available source, then checks its ports.
+Missing configurations/layouts and unreadable existing sources remain errors.
