@@ -282,7 +282,7 @@ def validate_projects(config, staging, run, state, values, report):
                 command.extend(['-o', str(directory / 'audit.csv')])
             if any(Path(arg).name == 'chipathon-audit' for arg in command) and '--strict' not in command:
                 command.append('--strict')
-            if any(Path(arg).name == 'chipathon-audit' for arg in command) and '--project-def-root' not in command:
+            if any(Path(arg).name == 'chipathon-audit' for arg in command) and '--project-def-root' not in command and '--project-def' not in command:
                 roots = [run / 'padframes']
                 for definition in config['commands'].get('project_defs', []):
                     if '--output-dir' in definition:
@@ -290,7 +290,13 @@ def validate_projects(config, staging, run, state, values, report):
                         roots.insert(0, root if root.is_absolute() else Path(config.get('_cwd', '.')) / root)
                 for root in roots:
                     if (root / team / 'project_defs').is_dir():
-                        command.extend(['--project-def-root', str(root)])
+                        variants = list(dict.fromkeys(pair['variant'] for chip in config['chips']
+                            for pair in chip.get('project_variants', []) if pair['team'] == team))
+                        if variants:
+                            for variant in variants:
+                                command.extend(['--project-def', str(root / team / 'project_defs' / variant / f'{team}_{variant}.def')])
+                        else:
+                            command.extend(['--project-def-root', str(root)])
                         break
             audit_commands.append(command)
         drc_commands = []
@@ -333,6 +339,11 @@ def validate_projects(config, staging, run, state, values, report):
                 payload['project_defs'] = {str(path): hashlib.sha256(path.read_bytes()).hexdigest()
                     for command in audit_commands if '--project-def-root' in command
                     for path in (Path(command[command.index('--project-def-root') + 1]) / team / 'project_defs').glob('*/*.def')}
+                for command in audit_commands:
+                    for index, argument in enumerate(command[:-1]):
+                        if argument == '--project-def':
+                            path = Path(command[index+1])
+                            payload['project_defs'][str(path)] = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
             fingerprints[phase] = (gds_sha256 if phase == 'drc' else
                                    hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest())
         if lvs_commands:

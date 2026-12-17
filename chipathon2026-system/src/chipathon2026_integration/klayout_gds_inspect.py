@@ -249,8 +249,8 @@ def _containment_errors(layout, top, boundary):
     for layer in layout.layer_indexes():
         info = layout.get_info(layer)
         outside = pya.Region(top.begin_shapes_rec(layer)) - enclosing
-        if not outside.is_empty():
-            box = outside.bbox()
+        box = outside.bbox()
+        if not outside.is_empty() and not box.empty() and outside.area() > 0:
             errors.append('geometry outside PR_bndry on layer %d/%d: bbox '
                           '(%.12g, %.12g)-(%.12g, %.12g) um' % (
                               info.layer, info.datatype, box.left * dbu, box.bottom * dbu,

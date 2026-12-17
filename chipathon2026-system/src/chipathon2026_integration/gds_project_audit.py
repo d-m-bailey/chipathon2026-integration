@@ -870,6 +870,7 @@ def row_for_project(
     std_cell_lefs: list[Path],
     tech_pdk: Path | None = None,
     project_def_root: Path | None = None,
+    project_defs: list[Path] | None = None,
 ) -> tuple[dict[str, str], Counter[str], list[str]]:
     project_errors: list[str] = []
     pins: list[Pin] = []
@@ -944,7 +945,7 @@ def row_for_project(
         project_errors.extend(source_port_errors(
             record, info_data, info_path, pins,
             inspection.text_counts if inspection is not None else (),
-            tech_pdk=tech_pdk, project_def_root=project_def_root))
+            tech_pdk=tech_pdk, project_def_root=project_def_root, project_defs=project_defs))
 
     match = match_pins_to_text(
         pins,
@@ -1075,6 +1076,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=Path(__file__).with_name("klayout_gds_inspect.py"),
         help="KLayout helper script",
     )
+    parser.add_argument("--project-def", dest="project_defs", type=Path, action="append",
+                        help="exact generated project DEF to check (repeat for selected variants)")
     parser.add_argument("--project-def-root", type=Path,
                         help="generated project DEF root; compare source ports to its exact net names")
     parser.add_argument(
@@ -1147,7 +1150,7 @@ def main(argv: list[str] | None = None) -> int:
                 quiet_text=args.quiet_text,
                 layer_properties=layer_properties,
                 std_cell_lefs=std_cell_lefs,
-                tech_pdk=args.tech_pdk, project_def_root=args.project_def_root,
+                tech_pdk=args.tech_pdk, project_def_root=args.project_def_root, project_defs=args.project_defs,
             )
             writer.writerow(row)
             overall_totals.update(totals)

@@ -75,7 +75,7 @@ def verilog_ports(text, top):
     return result
 
 
-def source_port_errors(record, info, info_path, pins, layout_texts, tech_pdk=None, project_def_root=None):
+def source_port_errors(record, info, info_path, pins, layout_texts, tech_pdk=None, project_def_root=None, project_defs=None):
     try:
         root = Path(record.fields.get('project_root', info_path.parent)).resolve()
         reference = record.fields.get('lvs_config') or info.get('project', {}).get('lvs_config')
@@ -111,14 +111,17 @@ def source_port_errors(record, info, info_path, pins, layout_texts, tech_pdk=Non
         top = expand(str(config.get('TOP_SOURCE', '')))
         if not top: raise ConfigError('TOP_SOURCE is missing')
         expected = expected_ports(pins, layout_texts)
-        if project_def_root is not None:
+        if project_defs or project_def_root is not None:
             from .defparse import load_def
-            defs = sorted((Path(project_def_root) / record.team / 'project_defs').glob('*/*.def'))
+            defs = list(map(Path, project_defs)) if project_defs else sorted(
+                (Path(project_def_root) / record.team / 'project_defs').glob('*/*.def'))
             if not defs: raise ConfigError(f'generated project DEF missing for {record.team}')
             expected = {pin.net for pin in load_def(defs[0]).pins.values()}
             for path in defs[1:]:
-                if {pin.net for pin in load_def(path).pins.values()} != expected:
-                    raise ConfigError('generated project DEF variants disagree on net names')
+                other = {pin.net for pin in load_def(path).pins.values()}
+                if other != expected:
+                    raise ConfigError(f'generated project DEF variants disagree on net names: {path.name} vs {defs[0].name}, '
+                                      f'missing {sorted(expected-other)!r}, extra {sorted(other-expected)!r}')
         found = []
         for key in ('LVS_SPICE_FILES', 'LVS_VERILOG_FILES'):
             visited = set()

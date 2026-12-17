@@ -1025,3 +1025,8 @@ PR_bndry (0/0), including cells excluded from content-size calculations. Touchin
 the boundary is allowed; geometry extending outside fails audit, with layer and
 outside bounds in the CSV/error summary. Text uses its transformed insertion
 point. Missing/invalid boundary diagnostics remain separate.
+
+Containment ignores empty/zero-area boolean remnants rather than reporting
+reversed bounding boxes. Staged source-port audit compares only the DEF variants
+selected by the current chip YAMLs. For manual audits, repeat `--project-def`
+with exact files to exclude stale variants; `--project-def-root` scans all variants.

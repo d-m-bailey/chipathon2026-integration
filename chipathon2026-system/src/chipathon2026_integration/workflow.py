@@ -740,7 +740,8 @@ def execute(args) -> None:
         if any(existing['name'] == chip.name for existing in chips):
             raise ValueError(f'Duplicate chip name: {chip.name}')
         chips.append(dict(config=str(chip_path), name=chip.name, base_chip=str(chip.base_chip.path),
-                          projects=[project.team for project in chip.projects]))
+                          projects=[project.team for project in chip.projects],
+                          project_variants=[{'team': project.team, 'variant': project.variant} for project in chip.projects]))
         for path in (chip_path, chip.base_chip.path):
             referenced_hashes[str(path)] = hashlib.sha256(path.read_bytes()).hexdigest()
     config['chips'] = chips

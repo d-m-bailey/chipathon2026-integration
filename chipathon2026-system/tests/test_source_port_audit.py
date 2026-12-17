@@ -76,6 +76,12 @@ END PINS
 END DESIGN
 ''')
     assert errors(tmp_path,pins,project_def_root=tmp_path/'defs') == []
+    stale = root.parent / 'STALE' / 'A01_STALE.def'
+    stale.parent.mkdir()
+    stale.write_text((root/'A01_A.def').read_text().replace('exact_net', 'old_net'))
+    assert errors(tmp_path,pins,project_defs=[root/'A01_A.def']) == []
+    assert any('missing' in message and 'old_net' in message for message in
+               errors(tmp_path,pins,project_def_root=tmp_path/'defs'))
     assert any('missing DEF nets: signal' in value for value in errors(tmp_path,pins))
 
 

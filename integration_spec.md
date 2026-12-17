@@ -3572,3 +3572,16 @@ command log and final team-prefixed error list, even with --quiet-text. Keep
 recognized optional controls and intentionally ignored text excluded. Repeated
 unmatched text appears once. This adds context to a matching failure; unmatched
 text alone retains its existing nonfatal reporting behavior.
+
+Ignore empty, invalid-bbox or zero-area boolean remainder regions in PR-boundary
+containment diagnostics. Such regions are not outside physical geometry and
+must never produce reversed bounding-box errors; text origins and zero-width
+paths retain their separate checks.
+
+Staged source-port audits select exactly the project/variant DEFs referenced
+by the current workflow chip YAMLs, passing repeatable --project-def arguments.
+Do not compare stale or unselected variants found in the output tree. Include
+only selected DEF contents in that audit fingerprint. --project-def-root remains
+an explicit standalone directory-wide option; --project-def takes precedence.
+If selected variants genuinely disagree, identify the DEF filenames and their
+missing/extra net names in the diagnostic.

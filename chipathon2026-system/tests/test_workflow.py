@@ -2250,3 +2250,27 @@ def test_concurrent_check_display_tracks_both_completion_orders(monkeypatch):
             assert f'[{slow} checking] elapsed time 00:00' in output.getvalue()
             display.update('project_or_chip', 'passed')
             display.finish()
+
+
+def test_stage_audit_selects_only_configured_def_variants(tmp_path, monkeypatch):
+    from chipathon2026_integration import workflow
+    from chipathon2026_integration.staging_checks import validate_projects
+    staging=tmp_path/'staging'
+    (staging/'A09').mkdir(parents=True)
+    (staging/'A09/info.yaml').write_text('metadata')
+    root=tmp_path/'padframes/A09/project_defs'
+    for variant in ('A','STALE'):
+        (root/variant).mkdir(parents=True)
+        (root/variant/f'A09_{variant}.def').write_text('placeholder')
+    report=tmp_path/'staging.report'
+    report.write_text(f'Data root: {staging}\nA09: staged\n  GDS saved: core.gds\n')
+    seen=[]
+    monkeypatch.setattr(workflow,'commands',lambda config,phase,*args: seen.extend(
+        config['commands'][phase] if phase == 'staging_audit' else []))
+    config={'chips':[{'name':'chip','projects':['A09'],'project_variants':[{'team':'A09','variant':'A'}]}],
+            '_jobs':1,'commands':{'staging_audit':[['chipathon-audit','{staging_report}']], 'project_drc':[['drc']]}}
+    validate_projects(config,staging,tmp_path,{'steps':{}},{},report)
+    assert len(seen) == 1
+    assert '--project-def-root' not in seen[0]
+    assert seen[0][seen[0].index('--project-def')+1] == str(root/'A/A09_A.def')
+    assert not any('STALE' in argument for argument in seen[0])

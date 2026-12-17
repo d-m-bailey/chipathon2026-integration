@@ -72,9 +72,13 @@ elif scenario == "analog":
     top.insert(pya.CellInstArray(secondary_esd.cell_index(), pya.Trans(200000, 200000)))
 elif scenario == "empty":
     pass
-elif scenario in ("contained", "outside_polygon", "outside_rotated", "outside_path", "outside_zero_width_path", "outside_text", "outside_text_translated", "outside_array"):
+elif scenario in ("contained", "contained_text", "outside_polygon", "outside_rotated", "outside_path", "outside_zero_width_path", "outside_text", "outside_text_translated", "outside_array"):
     child = layout.create_cell("fill")
-    if scenario == "outside_rotated":
+    if scenario == "contained_text":
+        for layer, datatype in ((34,10),(63,63),(21,10),(204,10)):
+            child.shapes(layout.layer(layer,datatype)).insert(pya.Text("label",pya.Trans()))
+        top.insert(pya.CellInstArray(child.cell_index(),pya.Trans(20000,20000)))
+    elif scenario == "outside_rotated":
         child.shapes(metal1).insert(pya.Box(0,0,10000,10000))
         top.insert(pya.CellInstArray(child.cell_index(),pya.Trans(1,False,5000,5000)))
     elif scenario == "outside_zero_width_path":
@@ -246,7 +250,7 @@ def test_project_measurement_empty_selection_returns_zero_size(tmp_path, scenari
     assert result["prboundary_microns"] == ["0", "0", "100", "100"]
 
 
-@pytest.mark.parametrize("scenario,outside", [("contained",False),("outside_polygon",True),("outside_rotated",True),
+@pytest.mark.parametrize("scenario,outside", [("contained",False),("contained_text",False),("outside_polygon",True),("outside_rotated",True),
     ("outside_path",True),("outside_zero_width_path",True),("outside_text",True),("outside_text_translated",True),("outside_array",True)])
 def test_audit_all_hierarchical_shapes_must_fit_pr_boundary(tmp_path, scenario, outside):
     gds, lef = _write_measurement_inputs(tmp_path, scenario)
