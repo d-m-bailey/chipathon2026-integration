@@ -3613,6 +3613,10 @@ uses the project-side DEF directions and groups contiguous trailing indexed
 terminals into packed `[highest:lowest]` ports, including nonzero ranges and
 single-bit buses. Reject sparse buses, scalar/bus collisions, and mixed
 directions within a bus rather than inventing terminals. Escape Verilog
-identifiers when required. SPICE lists each scalar or indexed DEF terminal
-individually in DEF order on `.subckt` continuation lines, followed by `.ends`.
+identifiers when required. Verilog ports are sorted alphabetically by resolved scalar or bus base name
+using case-sensitive lexical order. SPICE follows that same port order,
+expanding each bus from highest to lowest index. Pack multiple scalar or indexed DEF
+terminals onto each `.subckt` continuation line, wrapping at 80 UTF-8 bytes
+including the `+ ` prefix (excluding the newline). Never split a terminal name;
+a name too long to fit may occupy its own longer line. Finish with `.ends`.
 Provide `generate-interface-stubs <project.def>` for existing DEF files.

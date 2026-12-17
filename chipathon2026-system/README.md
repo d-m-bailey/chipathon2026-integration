@@ -1046,6 +1046,9 @@ Project DEF generation also writes `<def-stem>_stub.v` and
 `<def-stem>_stub.spice` in the DEF directory. The module/subcircuit name is the
 DEF design name; ports follow the resolved DEF terminals. Verilog groups
 contiguous indexed terminals into packed buses and uses DEF directions.
+Verilog ports are sorted alphabetically (case-sensitive); SPICE follows the
+same order, expanding buses from highest to lowest index. SPICE continuation
+lines pack multiple signals and wrap at 80 bytes without splitting names.
 To generate stubs from an existing DEF, run:
 
 ```sh
