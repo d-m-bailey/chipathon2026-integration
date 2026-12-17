@@ -196,6 +196,7 @@ class GdsInspection:
     block_type: str | None = None
     computed_error: str | None = None
     boundary_error: str | None = None
+    containment_errors: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -203,6 +204,7 @@ class MatchResult:
     fields: dict[str, str]
     unmatched: str
     errors: list[str]
+    unmatched_names: list[str] = field(default_factory=list)
 
 
 class ProjectError(Exception):
@@ -614,6 +616,7 @@ def inspect_gds(
             block_type=payload.get("block_type"),
             computed_error=payload.get("computed_error"),
             boundary_error=payload.get("boundary_error"),
+            containment_errors=payload.get("containment_errors", []),
         )
 
 
@@ -812,6 +815,7 @@ def match_pins_to_text(
         for pad_type in PAD_TYPES
     }
 
+    unmatched_names = []
     if text_names is None:
         unmatched = "0:"
     else:
@@ -825,7 +829,7 @@ def match_pins_to_text(
         )
         unmatched = format_name_field(unmatched_names)
 
-    return MatchResult(fields=fields, unmatched=unmatched, errors=errors)
+    return MatchResult(fields=fields, unmatched=unmatched, errors=errors, unmatched_names=unmatched_names)
 
 
 def print_inspection_diagnostics(
@@ -911,6 +915,7 @@ def row_for_project(
             )
             if inspection.boundary_error:
                 print(f"{record.team}: ERROR: {inspection.boundary_error}", file=sys.stderr)
+            project_errors.extend(inspection.containment_errors)
             if inspection.computed_error:
                 project_errors.append(
                     f"computed content size unavailable: {inspection.computed_error}"
@@ -946,6 +951,8 @@ def row_for_project(
         inspection.text_counts if inspection is not None else None,
     )
     project_errors.extend(match.errors)
+    if match.errors:
+        project_errors.extend(f"unmatched layout text: {name!r}" for name in match.unmatched_names)
 
     row = {
         "Team": record.team,
@@ -1165,7 +1172,7 @@ def main(argv: list[str] | None = None) -> int:
         for team, error in project_errors:
             print(f"  {team}: {error}")
 
-    if project_errors and (args.strict or any(error.startswith('source netlist') for _, error in project_errors)):
+    if project_errors and (args.strict or any(error.startswith(('source netlist', 'geometry outside PR_bndry')) for _, error in project_errors)):
         return 1
     return 0
 

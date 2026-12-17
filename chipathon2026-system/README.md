@@ -1019,3 +1019,9 @@ case-sensitive; missing/extra/duplicate ports fail the audit even without
 use generated DEF net names when available. Standalone audit can use
 `--project-def-root /path/to/padframes`; download audit uses the same shared
 DEF naming and pad-cell terminal rules before DEF artifacts are generated.
+
+Audit checks all hierarchical geometry on every layer against the top-level
+PR_bndry (0/0), including cells excluded from content-size calculations. Touching
+the boundary is allowed; geometry extending outside fails audit, with layer and
+outside bounds in the CSV/error summary. Text uses its transformed insertion
+point. Missing/invalid boundary diagnostics remain separate.

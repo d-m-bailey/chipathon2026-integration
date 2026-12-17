@@ -72,6 +72,31 @@ elif scenario == "analog":
     top.insert(pya.CellInstArray(secondary_esd.cell_index(), pya.Trans(200000, 200000)))
 elif scenario == "empty":
     pass
+elif scenario in ("contained", "outside_polygon", "outside_rotated", "outside_path", "outside_zero_width_path", "outside_text", "outside_text_translated", "outside_array"):
+    child = layout.create_cell("fill")
+    if scenario == "outside_rotated":
+        child.shapes(metal1).insert(pya.Box(0,0,10000,10000))
+        top.insert(pya.CellInstArray(child.cell_index(),pya.Trans(1,False,5000,5000)))
+    elif scenario == "outside_zero_width_path":
+        child.shapes(metal1).insert(pya.Path([pya.Point(0,0),pya.Point(10000,0)],0))
+        top.insert(pya.CellInstArray(child.cell_index(),pya.Trans(95000,99000)))
+    elif scenario == "outside_path":
+        child.shapes(metal1).insert(pya.Path([pya.Point(0,0),pya.Point(10000,0)],4000))
+        top.insert(pya.CellInstArray(child.cell_index(),pya.Trans(95000,99000)))
+    elif scenario == "outside_text_translated":
+        child.shapes(metal1).insert(pya.Text("label",pya.Trans()))
+        top.insert(pya.CellInstArray(child.cell_index(),pya.Trans(101000,20000)))
+    elif scenario == "outside_text":
+        child.shapes(metal1).insert(pya.Text("label",pya.Trans(101000,20000)))
+        top.insert(pya.CellInstArray(child.cell_index(),pya.Trans()))
+    else:
+        child.shapes(metal1).insert(pya.Box(0,0,10000,10000))
+        if scenario == "outside_array":
+            top.insert(pya.CellInstArray(child.cell_index(),pya.Trans(10000,10000),
+                pya.Vector(90000,0),pya.Vector(0,0),2,1))
+        else:
+            offset = 90000 if scenario == "contained" else 95000
+            top.insert(pya.CellInstArray(child.cell_index(),pya.Trans(offset,offset)))
 elif scenario == "excluded_only":
     place("fill", [(poly, pya.Box(0, 0, 10000, 20000))], 10000, 20000)
 elif scenario == "unselected_only":
@@ -219,3 +244,19 @@ def test_project_measurement_empty_selection_returns_zero_size(tmp_path, scenari
     assert result["height_microns"] == "0"
     assert result["physical_bbox_microns"] == ["0", "0", "0", "0"]
     assert result["prboundary_microns"] == ["0", "0", "100", "100"]
+
+
+@pytest.mark.parametrize("scenario,outside", [("contained",False),("outside_polygon",True),("outside_rotated",True),
+    ("outside_path",True),("outside_zero_width_path",True),("outside_text",True),("outside_text_translated",True),("outside_array",True)])
+def test_audit_all_hierarchical_shapes_must_fit_pr_boundary(tmp_path, scenario, outside):
+    gds, lef = _write_measurement_inputs(tmp_path, scenario)
+    inspection = gds_project_audit.inspect_gds(
+        klayout_exe=KLAYOUT,
+        helper_script=Path(__file__).parents[1] / "scripts/klayout_gds_inspect.py",
+        gds_path=gds, top_cell="TOP", layer_properties=tmp_path / "layers.lyp",
+        std_cell_lefs=[lef])
+    assert bool(inspection.containment_errors) == outside
+    if outside:
+        assert 'geometry outside PR_bndry on layer 34/0' in inspection.containment_errors[0]
+    # These cells are excluded from content-size selection, but not containment.
+    assert (inspection.computed_width_um,inspection.computed_height_um) == (0,0)

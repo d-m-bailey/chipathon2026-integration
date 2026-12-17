@@ -3549,3 +3549,26 @@ its shared naming/parsing dependencies plus the generated DEF contents. Keep
 participant source/config files untouched. Store failures in the audit CSV and
 final error list and return nonzero for source-interface failures even without
 --strict, so stage/build cannot proceed past a mismatched audit.
+
+Audit additionally checks containment of all layout geometry within the valid
+single rectangular PR_bndry directly in TOP_LAYOUT (layer 0/datatype 0).
+Recursively inspect every layer and all referenced cells, applying hierarchy
+transforms and array placements. Do not apply the physical-content sizing
+exclusions to this check: standard-cell fillers, secondary ESD, metals and other
+non-device layers must also fit. Boundary-touching geometry is permitted;
+geometry outside is an audit failure, reported by layer/datatype and outside
+bounding box. GDS text containment uses transformed insertion points, since
+rendered glyph outlines are not physical stream geometry. Preserve boundary
+markers and source geometry. Keep existing missing/invalid PR-boundary diagnostics
+separate; when no valid boundary exists, report containment as not checked rather
+than claiming success. Retain valid content-size measurements independently.
+Containment failures appear in the audit CSV/final error list and return nonzero
+even without --strict, blocking staged validation/integration.
+
+When required layout-text matching fails, add each remaining unmatched layout
+text, with its exact spelling, to the project's detailed errors alongside the
+missing expected names. Include these diagnostics in the errors CSV column,
+command log and final team-prefixed error list, even with --quiet-text. Keep
+recognized optional controls and intentionally ignored text excluded. Repeated
+unmatched text appears once. This adds context to a matching failure; unmatched
+text alone retains its existing nonfatal reporting behavior.

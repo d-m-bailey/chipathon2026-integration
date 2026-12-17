@@ -239,6 +239,49 @@ def _content_bbox(layout, top, layer_properties, std_cell_lefs):
     return block_type, bbox, dbu
 
 
+def _containment_errors(layout, top, boundary):
+    """Check all geometry recursively, independently of content-size filters."""
+    if boundary is None:
+        return []  # Preserve the separate missing/invalid-boundary diagnostic.
+    enclosing = pya.Region(boundary)
+    errors = []
+    dbu = float(layout.dbu)
+    for layer in layout.layer_indexes():
+        info = layout.get_info(layer)
+        outside = pya.Region(top.begin_shapes_rec(layer)) - enclosing
+        if not outside.is_empty():
+            box = outside.bbox()
+            errors.append('geometry outside PR_bndry on layer %d/%d: bbox '
+                          '(%.12g, %.12g)-(%.12g, %.12g) um' % (
+                              info.layer, info.datatype, box.left * dbu, box.bottom * dbu,
+                              box.right * dbu, box.top * dbu))
+        # GDS text has an insertion point, not a physical glyph outline.
+        iterator = top.begin_shapes_rec(layer)
+        escaped_text = 0
+        escaped_zero_width_paths = 0
+        while not iterator.at_end():
+            shape = iterator.shape()
+            if shape.is_text():
+                origin = shape.text.trans.disp
+                point = iterator.trans() * pya.Point(origin.x, origin.y)
+                if not (boundary.left <= point.x <= boundary.right and
+                        boundary.bottom <= point.y <= boundary.top):
+                    escaped_text += 1
+            elif shape.is_path() and shape.path.width == 0:
+                points = [iterator.trans() * point for point in shape.path.each_point()]
+                if any(not (boundary.left <= point.x <= boundary.right and
+                            boundary.bottom <= point.y <= boundary.top) for point in points):
+                    escaped_zero_width_paths += 1
+            iterator.next()
+        if escaped_text:
+            errors.append('geometry outside PR_bndry on layer %d/%d: %d text origin(s)' %
+                          (info.layer, info.datatype, escaped_text))
+        if escaped_zero_width_paths:
+            errors.append('geometry outside PR_bndry on layer %d/%d: %d zero-width path(s)' %
+                          (info.layer, info.datatype, escaped_zero_width_paths))
+    return errors
+
+
 def inspect(gds_path, top_name, layer_properties, std_cell_lefs):
     layout = pya.Layout()
     layout.read(gds_path)
@@ -247,16 +290,20 @@ def inspect(gds_path, top_name, layer_properties, std_cell_lefs):
 
     layer_index = _find_layer(layout, 0, 0)
     bbox = None
+    boundary_error = None
     if layer_index is not None and int(layer_index) >= 0:
-        # PR boundary uses only shapes directly in TOP_LAYOUT.
-        for shape in cell.shapes(layer_index).each():
-            shape_bbox = shape.bbox()
-            bbox = shape_bbox if bbox is None else bbox + shape_bbox
+        shapes = list(cell.shapes(layer_index).each())
+        if len(shapes) == 1 and (shapes[0].is_box() or
+                (shapes[0].is_polygon() and shapes[0].polygon.is_box())):
+            bbox = shapes[0].bbox()
+        elif shapes:
+            boundary_error = "TOP_LAYOUT %r must have exactly one rectangular PR_bndry on layer 0/datatype 0" % top_name
     dbu = float(layout.dbu)
     boundary = None
-    boundary_error = None
-    if bbox is None or bbox.empty():
-        boundary_error = "TOP_LAYOUT %r has no PR_bndry on layer 0/datatype 0" % top_name
+    if bbox is None or bbox.empty() or bbox.width() <= 0 or bbox.height() <= 0:
+        if boundary_error is None:
+            boundary_error = "TOP_LAYOUT %r has no PR_bndry on layer 0/datatype 0" % top_name
+        bbox = None
     else:
         boundary = [bbox.left * dbu, bbox.bottom * dbu, bbox.right * dbu, bbox.top * dbu]
 
@@ -281,6 +328,8 @@ def inspect(gds_path, top_name, layer_properties, std_cell_lefs):
         "dbu_um": dbu,
         "boundary_bbox_um": boundary,
         "boundary_error": boundary_error,
+        "containment_checked": bbox is not None,
+        "containment_errors": _containment_errors(layout, cell, bbox),
         "width_um": boundary[2] - boundary[0] if boundary else None,
         "height_um": boundary[3] - boundary[1] if boundary else None,
         "text_counts": text_counts,

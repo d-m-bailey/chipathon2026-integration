@@ -93,10 +93,11 @@ def test_duplicate_source_ports_are_errors(tmp_path):
     assert any('duplicate ports: VSS' in value for value in errors(tmp_path,[Pin('VSS','ground')]))
 
 
-def test_source_port_mismatch_fails_audit_without_strict(tmp_path, monkeypatch):
+@pytest.mark.parametrize("failure", ["source", "geometry", "text"])
+def test_audit_interface_or_containment_failure_is_fatal_without_strict(tmp_path, monkeypatch, failure, capsys):
     from collections import OrderedDict
     from chipathon2026_integration import gds_project_audit as audit
-    record, _ = setup(tmp_path,'.subckt core VDD signal VSS EXTRA\n.ends\n')
+    record, _ = setup(tmp_path,'.subckt core VDD signal VSS' + (' EXTRA' if failure == 'source' else '') + '\n.ends\n')
     config_path=tmp_path/'lvs.json'
     data=json.loads(config_path.read_text())
     data['LAYOUT_FILE']='top.gds'
@@ -113,10 +114,15 @@ pins:
         'GDS saved':str(tmp_path/'top.gds'),'TOP_LAYOUT':'core'})
     monkeypatch.setattr(audit,'parse_download_report',lambda _: [record])
     monkeypatch.setattr(audit,'inspect_gds',lambda **kwargs: audit.GdsInspection(
-        10,10,OrderedDict((name,1) for name in ('VDD','signal','VSS')),
-        computed_width_um=10,computed_height_um=10,block_type='analog'))
+        10,10,OrderedDict((name,1) for name in ('VDD','wrong_signal' if failure == 'text' else 'signal','VSS')),
+        computed_width_um=10,computed_height_um=10,block_type='analog',
+        containment_errors=['geometry outside PR_bndry on layer 81/0'] if failure == 'geometry' else []))
     report=tmp_path/'download.report'
     report.write_text('placeholder')
     output=tmp_path/'audit.csv'
-    assert audit.main([str(report),'-o',str(output)]) == 1
-    assert 'extra ports: EXTRA' in output.read_text()
+    args = [str(report), '-o', str(output)] + (['--strict'] if failure == 'text' else [])
+    assert audit.main(args) == 1
+    message = {'source': 'extra ports: EXTRA', 'geometry': 'geometry outside PR_bndry',
+               'text': "unmatched layout text: 'wrong_signal'"}[failure]
+    assert message in output.read_text()
+    assert message in capsys.readouterr().out
