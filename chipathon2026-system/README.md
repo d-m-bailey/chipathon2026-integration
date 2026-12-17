@@ -1036,3 +1036,8 @@ with exact files to exclude stale variants; `--project-def-root` scans all varia
 Audit silently skips missing source files/includes and unmatched source globs.
 It requires `TOP_SOURCE` in at least one available source, then checks its ports.
 Missing configurations/layouts and unreadable existing sources remain errors.
+
+When configured base names overlap through an `_OUT` suffix (such as `rxd`
+and `rxd_out`), their bidirectional outputs must use the bare names. Explicit
+`rxd_OUT` and `rxd_out_OUT` layout labels are prohibited; the exact configured
+base `rxd_out` remains valid. This also applies before bus indices.

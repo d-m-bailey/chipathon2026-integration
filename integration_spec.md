@@ -3590,3 +3590,15 @@ top definitions and fail if no available file defines TOP_SOURCE. Missing LVS
 configurations/layout files, unresolved variables and unreadable existing source
 files retain their errors. This supersedes audit source-file existence errors
 and unmatched-source-glob failures; LVS execution still enforces its own inputs.
+
+
+### Overlapping bidirectional base names
+
+If configured base names differ only by an appended `_OUT` suffix (suffix
+case ignored, base case and bus index exact), prohibit the explicit `_OUT`
+output spelling for both signals. Their bidirectional output interfaces must
+use the bare configured names, even without matching layout text. For example,
+`rxd` and `rxd_out` use those names in DEF and Verilog, never `rxd_OUT` or
+`rxd_out_OUT`. A text exactly equal to a configured base remains legal as that
+base; other explicit output spellings for these signals fail generation and
+audit with the offending names. Apply this rule to every member of a chain.

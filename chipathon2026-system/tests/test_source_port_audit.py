@@ -158,3 +158,12 @@ def test_source_ports_follow_bare_bidir_layout_alias(tmp_path):
     assert 'DATA_in[0]' in names and 'DATA_oe[0]' in names
     setup(tmp_path, '.subckt core ' + ' '.join(sorted(names)) + '\n.ends core\n')
     assert errors(tmp_path, pins, texts=texts) == []
+
+
+def test_source_ports_for_overlapping_output_bases(tmp_path):
+    pins = [Pin(name, 'bidirectional') for name in ('rxd', 'rxd_out')]
+    names = expected_ports(pins, ['rxd', 'rxd_out'])
+    assert {'rxd', 'rxd_out'} <= names
+    assert 'rxd_OUT' not in names and 'rxd_out_OUT' not in names
+    setup(tmp_path, '.subckt core ' + ' '.join(sorted(names)) + '\n.ends core\n')
+    assert errors(tmp_path, pins, texts=['rxd', 'rxd_out']) == []

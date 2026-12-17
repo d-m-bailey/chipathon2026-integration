@@ -657,3 +657,14 @@ def test_matching_requires_exact_base_case():
     valid = audit.match_pins_to_text(pins, OrderedDict([('DATA', 1), ('DATA_in', 1), ('DATA_oe', 1)]))
     assert valid.errors == []
     assert valid.unmatched_names == []
+
+
+def test_overlapping_output_bases_in_layout_audit():
+    pins = [audit.Pin(name, 'bidirectional') for name in ('rxd', 'rxd_out')]
+    texts = OrderedDict([('rxd', 1), ('rxd_out', 1)])
+    result = audit.match_pins_to_text(pins, texts)
+    assert result.errors == []
+    assert result.unmatched_names == []
+    texts['rxd_out_OUT'] = 1
+    assert any('prohibited _OUT layout name: rxd_out_OUT' in error
+               for error in audit.match_pins_to_text(pins, texts).errors)

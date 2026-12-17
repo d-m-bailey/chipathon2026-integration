@@ -376,3 +376,15 @@ def test_layout_resolution_exact_base_and_bare_bidir_alias():
     assert resolve_layout_text_case(defaults, ['data[0]', 'data_in[0]', 'data_oe[0]'], **kwargs) == dict(zip(defaults, defaults))
     with pytest.raises(ConfigError, match='conflicting top-cell layout text'):
         resolve_layout_text_case(defaults, ['DATA[0]', 'DATA_OUT[0]'], **kwargs)
+
+
+@pytest.mark.parametrize('index', ['', '[0]'])
+def test_overlapping_output_bases_require_bare_interfaces(index):
+    bases = ['rxd' + index, 'rxd_out' + index]
+    defaults = ['rxd_OUT' + index, 'rxd_out_OUT' + index]
+    kwargs = dict(base_names=dict(zip(defaults, bases)), output_aliases=defaults)
+    assert resolve_layout_text_case(defaults, bases, **kwargs) == dict(zip(defaults, bases))
+    assert resolve_layout_text_case(defaults, [], **kwargs) == dict(zip(defaults, bases))
+    for forbidden in defaults:
+        with pytest.raises(ConfigError, match='prohibited _OUT.*' + forbidden.split('[')[0]):
+            resolve_layout_text_case(defaults, [*bases, forbidden], **kwargs)

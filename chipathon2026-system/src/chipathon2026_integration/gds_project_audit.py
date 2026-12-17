@@ -742,6 +742,13 @@ def match_pins_to_text(
     expected_names: set[str] = set()
     errors: list[str] = []
 
+    from .signal_names import bare_output_bases, prohibited_output_texts
+    bases = {pin.name for pin in pins}
+    bare_outputs = bare_output_bases(bases)
+    if text_names is not None:
+        errors.extend('prohibited _OUT layout name: ' + text + '; use bare base names'
+                      for text in sorted(prohibited_output_texts(
+                          bases, text_names, [pin.name for pin in pins if pin.pad_type in BIDIRECTIONAL_TYPES])))
     for pin in pins:
         display_name = pin.name
         missing = False
@@ -759,7 +766,8 @@ def match_pins_to_text(
             if text_names is not None:
                 from .signal_names import layout_matches
                 in_matches = layout_matches(pin.name, 'IN', text_names)
-                out_matches = layout_matches(pin.name, 'OUT', text_names, bare_alias=True)
+                out_matches = (layout_matches(pin.name, None, text_names) if pin.name in bare_outputs
+                               else layout_matches(pin.name, 'OUT', text_names, bare_alias=True))
                 in_match = next(iter(in_matches)) if len(in_matches) == 1 else None
                 out_match = next(iter(out_matches)) if len(out_matches) == 1 else None
                 for matches in (in_matches, out_matches):

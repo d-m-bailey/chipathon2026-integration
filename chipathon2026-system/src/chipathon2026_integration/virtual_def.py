@@ -8,7 +8,7 @@ from typing import Any, Iterable
 
 import yaml
 
-from .signal_names import layout_matches, split_bus
+from .signal_names import bare_output_bases, prohibited_output_texts, layout_matches, split_bus
 
 from .block_data import BLOCK_DATA_PATH, BLOCK_VARIANTS, BlockVariant, load_block_variants
 from .constants import CELL_PROJECT_TERMINALS, GROUND_CELL, POWER_CELL, SPEC_BLOB_SHA
@@ -294,6 +294,14 @@ def resolve_layout_text_case(default_names: Iterable[str], layout_texts: Iterabl
         raise ConfigError('project GDS top-cell text values must be strings')
     if len(defaults) != len(set(defaults)):
         raise ConfigError('duplicate generated project pins')
+    output_aliases = set(output_aliases)
+    bases = set(base_names.values()) if base_names is not None else set()
+    bare_outputs = bare_output_bases(bases)
+    prohibited = prohibited_output_texts(
+        bases, texts, [base_names[name] for name in output_aliases] if base_names is not None else [])
+    if prohibited:
+        raise ConfigError('prohibited _OUT layout names for overlapping base signals: '
+                          + ', '.join(sorted(prohibited)) + '; use bare base names')
     resolved = {}
     for name in defaults:
         stem, index = split_bus(name)
@@ -305,6 +313,9 @@ def resolve_layout_text_case(default_names: Iterable[str], layout_texts: Iterabl
             base = match.group(1) + index if match else name
         base_stem, _ = split_bus(base)
         qualifier = None if name == base else stem[len(base_stem) + 1:]
+        if name in output_aliases and base in bare_outputs:
+            resolved[name] = base
+            continue
         matches = layout_matches(base, qualifier, texts, bare_alias=name in output_aliases)
         if len(matches) > 1:
             raise ConfigError(f'conflicting top-cell layout text spellings for project pin {name!r}: '
