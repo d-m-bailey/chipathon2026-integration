@@ -3359,7 +3359,10 @@ actually rerun; refresh candidates/baseline and reset the current selection.
 Retain eligible project/chip check caches, but require stage again before build
 can proceed. Apply normal downloader options, confirmation and review/hash guards;
 force does not authorize staging changes or suppress download confirmation.
-A normal repeated prepare still refuses and points to `prepare --force`.
+A normal repeated prepare refreshes the run using the same archival and
+review-reset behavior: rerun download checks and audits, refresh candidates
+and baseline, preserve staging and eligible check caches, and require stage
+again. `--force` remains available to accept changed workflow configuration.
 
 Keep `<data_root>/audit.csv` as the latest owner-facing download audit and copy
 newly written audit output to `<run_root>/audit.csv`, including when the audit
@@ -3665,3 +3668,8 @@ snapshot when written, and print a warning. Save candidates, baseline, changes,
 and selection normally and complete prepare successfully despite audit failure.
 Invalid audit command configuration or failure to launch remains an error.
 Staging audit failures still block staged validation and build.
+
+
+Retrying prepare after an incomplete attempt also clears prior command
+completion records, so download checks and audits run again rather than
+reusing successful commands from the previous attempt.

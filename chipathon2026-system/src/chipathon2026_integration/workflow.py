@@ -665,7 +665,7 @@ def data_root_lock(data, run, action):
 
 
 def refresh_preparation(run, state):
-    """Archive review records before a forced prepare, retaining staging backups."""
+    """Archive review records before refreshing prepare, retaining staging backups."""
     index = 1
     while (run / f'prepare-before-{index}').exists():
         index += 1
@@ -775,6 +775,9 @@ def execute(args) -> None:
                                   + json.dumps(config['commands'], sort_keys=True).encode()).hexdigest()
         if state.get('config_hash', identity) != identity:
             raise ValueError('Workflow configuration changed; rerun prepare --force or start a new run')
+        if (args.action == 'prepare' and not args.force_prepare and
+                ('candidates' in state or state.get('steps'))):
+            state = refresh_preparation(run, state)
         state['config_hash'] = identity
         values = dict(data_root=str(data), staging_root=str(staging), run_root=str(run),
                       repo_root=str(REPOSITORY_ROOT), repo_list=str(repo_list), block_data=str(block_data))
@@ -784,8 +787,6 @@ def execute(args) -> None:
             if key in state:
                 state[key] = scoped_staging_hashes(state[key], config)
         if args.action == 'prepare':
-            if 'candidates' in state:
-                raise ValueError('This run is already prepared; rerun prepare --force to refresh it')
             manifest_path = data / 'download_manifest.json'
             report_path = data / 'download.report'
             for template in config['commands']['download']:

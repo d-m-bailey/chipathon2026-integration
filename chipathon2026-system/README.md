@@ -1074,3 +1074,8 @@ configs retain their original paths.
 Prepare completes and saves candidates even when download audits fail. Warnings,
 return codes, logs, and the run's audit CSV retain the failures for review.
 Staging audits must still pass before build.
+
+Rerunning `prepare` checks for new downloads and reruns audits automatically.
+Prior run records are archived under `prepare-before-N`, candidates are
+refreshed, and selection is reset. Staged files are preserved; run `stage`
+again before build. `prepare --force` additionally permits configuration changes.

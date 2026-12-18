@@ -2014,7 +2014,6 @@ def test_force_prepare_archives_records_reruns_commands_and_requires_stage(tmp_p
     selection = (run / 'selection.json').read_bytes()
     audit_log = (run / 'audit---0.log').read_bytes()
     staged = (tmp_path / 'integration-data/A01/info.yaml').read_bytes()
-    assert invoke('prepare') == 1
     # Force also accepts changed workflow configuration, but preserves backups.
     config_path = tmp_path / 'workflow.yaml'
     config = yaml.safe_load(config_path.read_text())
@@ -2327,3 +2326,26 @@ def test_prepare_audit_failures_save_candidates_and_reports(tmp_path, capsys):
     assert invoke('stage') == 1
     assert (tmp_path / 'integration-data/A01/info.yaml').is_file()
     assert invoke('build') == 1
+
+
+def test_repeated_prepare_downloads_again_and_refreshes_candidates(tmp_path, monkeypatch):
+    run, invoke = setup(tmp_path)
+    assert invoke('prepare') == 0
+    (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml']}))
+    assert invoke('stage') == 0
+    previous = (run / 'state.json').read_bytes()
+    (tmp_path / 'data/A01/info.yaml').write_text('updated repository contents')
+    assert invoke('prepare') == 0
+    state = json.loads((run / 'state.json').read_text())
+    assert (run / 'prepare-before-1/state.json').read_bytes() == previous
+    assert state['changes']['A01/info.yaml']['candidate'] != state['changes']['A01/info.yaml']['staged']
+    assert (tmp_path / 'integration-data/A01/info.yaml').read_text() == 'new'
+    assert json.loads((run / 'selection.json').read_text()) == {'files': []}
+    assert 'staged_hashes' not in state
+    assert (tmp_path / 'order').read_text().splitlines().count('download') == 2
+    assert state['steps']['audit---0']['returncode'] == 0
+    assert invoke('build') == 1
+    answers = iter(['r', 'y'])
+    monkeypatch.setattr('builtins.input', lambda _: next(answers))
+    assert invoke('stage') == 0
+    assert (tmp_path / 'integration-data/A01/info.yaml').read_text() == 'updated repository contents'
