@@ -1079,3 +1079,10 @@ Rerunning `prepare` checks for new downloads and reruns audits automatically.
 Prior run records are archived under `prepare-before-N`, candidates are
 refreshed, and selection is reset. Staged files are preserved; run `stage`
 again before build. `prepare --force` additionally permits configuration changes.
+
+Prepare audits run projects concurrently using workflow `jobs` (or
+`chipathon-workflow prepare ... --jobs N`). The usual worker display shows
+running audits and elapsed time. Per-project output is captured separately
+and combined in download-report order into the existing audit log; CSV order
+and summaries are unchanged. Progress updates are excluded from the log.
+For a direct audit, use `chipathon-audit ... --jobs N`.

@@ -22,6 +22,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -1074,6 +1075,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=Path(__file__).with_name("klayout_gds_inspect.py"),
         help="KLayout helper script",
     )
+    parser.add_argument('--jobs', type=int, default=1, help='parallel project audits (default: 1)')
+    parser.add_argument('--progress-fd', type=int, help=argparse.SUPPRESS)
     parser.add_argument("--project-def", dest="project_defs", type=Path, action="append",
                         help="exact generated project DEF to check (repeat for selected variants)")
     parser.add_argument("--project-def-root", type=Path,
@@ -1092,7 +1095,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_arg_parser().parse_args(argv)
+    parser = build_arg_parser()
+    args = parser.parse_args(argv)
+    if args.jobs < 1:
+        parser.error('--jobs must be positive')
 
     report_path = args.report.expanduser().resolve()
     if not report_path.is_file():
@@ -1139,17 +1145,22 @@ def main(argv: list[str] | None = None) -> int:
         writer = csv.DictWriter(csv_file, fieldnames=CSV_HEADER)
         writer.writeheader()
 
-        for record in successful:
-            row, totals, errors = row_for_project(
-                record=record,
-                base_dir=base_dir,
-                klayout_exe=args.klayout,
-                helper_script=helper_script,
-                quiet_text=args.quiet_text,
-                layer_properties=layer_properties,
-                std_cell_lefs=std_cell_lefs,
-                tech_pdk=args.tech_pdk, project_def_root=args.project_def_root, project_defs=args.project_defs,
-            )
+        projects = [dict(
+            record=record, base_dir=base_dir, klayout_exe=args.klayout,
+            helper_script=helper_script, quiet_text=args.quiet_text,
+            layer_properties=layer_properties, std_cell_lefs=std_cell_lefs,
+            tech_pdk=args.tech_pdk, project_def_root=args.project_def_root,
+            project_defs=args.project_defs,
+        ) for record in successful]
+        if args.jobs > 1 or args.progress_fd is not None:
+            from .audit_parallel import audit_projects
+            results = audit_projects(projects, args.jobs, args.progress_fd)
+        else:
+            results = ((row_for_project(**kwargs), None) for kwargs in projects)
+        for record, ((row, totals, errors), log) in zip(successful, results):
+            if log is not None:
+                with log.open(encoding='utf-8') as stream:
+                    shutil.copyfileobj(stream, sys.stdout)
             writer.writerow(row)
             overall_totals.update(totals)
 

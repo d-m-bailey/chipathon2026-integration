@@ -2349,3 +2349,41 @@ def test_repeated_prepare_downloads_again_and_refreshes_candidates(tmp_path, mon
     monkeypatch.setattr('builtins.input', lambda _: next(answers))
     assert invoke('stage') == 0
     assert (tmp_path / 'integration-data/A01/info.yaml').read_text() == 'updated repository contents'
+
+
+def test_prepare_audit_progress_is_separate_from_combined_log(tmp_path, capsys):
+    run, invoke = setup(tmp_path)
+    audit = tmp_path / 'chipathon-audit'
+    audit.write_text(f'#!{sys.executable}\n' + '''import argparse, json, os
+from pathlib import Path
+p = argparse.ArgumentParser()
+p.add_argument('report')
+p.add_argument('-o')
+p.add_argument('--jobs', type=int)
+p.add_argument('--progress-fd', type=int)
+a = p.parse_args()
+assert a.jobs == 2
+for index, team in enumerate(('A01', 'B02')):
+    os.write(a.progress_fd, (json.dumps(dict(team=team, status='auditing', worker=index)) + '\\n').encode())
+for index, team in enumerate(('A01', 'B02')):
+    os.write(a.progress_fd, (json.dumps(dict(team=team, status='passed', worker=index)) + '\\n').encode())
+    print(team + ' audit details')
+Path(a.o).write_text('Team,errors\\nA01,\\nB02,\\n')
+''')
+    audit.chmod(0o755)
+    report = tmp_path / 'data/download.report'
+    report.write_text(''.join(f'{team}: example/repo\n  TOP_LAYOUT: TOP\n  GDS saved: top.gds\n'
+                              for team in ('A01', 'B02')))
+    path = tmp_path / 'workflow.yaml'
+    config = yaml.safe_load(path.read_text())
+    config['jobs'] = 2
+    config['progress'] = 'plain'
+    config['commands']['audit'] = [[str(audit), '{download_audit_report}', '-o', '{download_audit_csv}']]
+    path.write_text(yaml.safe_dump(config))
+    assert invoke('prepare') == 0
+    assert (run / 'audit---0.log').read_text() == 'A01 audit details\nB02 audit details\n'
+    assert (run / 'audit.csv').read_bytes() == (tmp_path / 'data/audit.csv').read_bytes()
+    output = capsys.readouterr().out
+    assert 'A01 [auditing] elapsed time' in output
+    assert 'B02 [auditing] elapsed time' in output
+    assert 'A01 audit details' in output

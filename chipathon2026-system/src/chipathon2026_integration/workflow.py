@@ -136,30 +136,40 @@ def commands(config: dict, phase: str, values: dict, run: Path, state: dict) -> 
             save(run / 'state.json', state)
         if not config.get('_quiet'):
             print(f'Running {key}; log: {log}', flush=True)
-        with log.open('wb') as output:
-            with subprocess.Popen(
-                argv, cwd=config['_cwd'], stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                env={**os.environ, 'PYTHONUNBUFFERED': '1'},
-            ) as process:
-                decoder = codecs.getincrementaldecoder('utf-8')(errors='replace')
-                try:
-                    while chunk := process.stdout.read1(8192):
-                        output.write(chunk)
-                        output.flush()
-                        decoded = decoder.decode(chunk)
-                        if not config.get('_quiet'):
+        parallel_audit = (phase == 'audit' and config.get('_prepare_audit') and
+                          Path(argv[0]).name == 'chipathon-audit')
+        with ExitStack() as progress:
+            process_options = {}
+            if parallel_audit:
+                from .audit_parallel import prepare_audit_progress
+                argv, process_options = progress.enter_context(prepare_audit_progress(argv, config, values))
+            with log.open('wb') as output:
+                with subprocess.Popen(
+                    argv, cwd=config['_cwd'], stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    env={**os.environ, 'PYTHONUNBUFFERED': '1'}, **process_options,
+                ) as process:
+                    decoder = codecs.getincrementaldecoder('utf-8')(errors='replace')
+                    try:
+                        while chunk := process.stdout.read1(8192):
+                            output.write(chunk)
+                            output.flush()
+                            decoded = decoder.decode(chunk)
+                            if not config.get('_quiet') and not parallel_audit:
+                                sys.stdout.write(decoded)
+                                sys.stdout.flush()
+                        decoded = decoder.decode(b'', final=True)
+                        if not config.get('_quiet') and not parallel_audit:
                             sys.stdout.write(decoded)
                             sys.stdout.flush()
-                    decoded = decoder.decode(b'', final=True)
-                    if not config.get('_quiet'):
-                        sys.stdout.write(decoded)
-                        sys.stdout.flush()
-                    returncode = process.wait()
-                except BaseException:
-                    process.kill()
-                    process.wait()
-                    raise
+                        returncode = process.wait()
+                    except BaseException:
+                        process.kill()
+                        process.wait()
+                        raise
+        if parallel_audit and not config.get('_quiet'):
+            with log.open(encoding='utf-8', errors='replace') as stream:
+                shutil.copyfileobj(stream, sys.stdout)
         with STATE_LOCK:
             state['steps'][key].update(returncode=returncode, status='pass' if returncode == 0 else 'fail')
             save(run / 'state.json', state)

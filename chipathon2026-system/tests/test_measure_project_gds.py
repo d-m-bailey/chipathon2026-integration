@@ -275,3 +275,29 @@ def test_audit_all_hierarchical_shapes_must_fit_pr_boundary(tmp_path, scenario, 
 
     # These cells are excluded from content-size selection, but not containment.
     assert (inspection.computed_width_um,inspection.computed_height_um) == (0,0)
+
+
+def test_parallel_audit_preserves_csv_and_combined_log(tmp_path):
+    import os
+    gds, _ = _write_measurement_inputs(tmp_path, 'contained')
+    report = tmp_path / 'download.report'
+    report.write_text('Data root: ' + str(tmp_path) + '\n' + ''.join(
+        f'{team}: example/repo\n  TOP_LAYOUT: TOP\n  GDS saved: {gds}\n'
+        for team in ('A01', 'B02')))
+    output = tmp_path / 'audit.csv'
+    argv = [sys.executable, '-m', 'chipathon2026_integration.gds_project_audit',
+            str(report), '-o', str(output), '--klayout', KLAYOUT, '--quiet-text']
+    env = {**os.environ, 'PYTHONUNBUFFERED': '1'}
+    serial = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, text=True)
+    csv_before = output.read_bytes()
+    with (tmp_path / 'progress.jsonl').open('w') as progress:
+        parallel = subprocess.run(argv + ['--jobs', '2', '--progress-fd', str(progress.fileno())],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, text=True,
+            pass_fds=(progress.fileno(),))
+    assert parallel.returncode == serial.returncode
+    assert parallel.stdout == serial.stdout
+    assert output.read_bytes() == csv_before
+    events = [json.loads(line) for line in (tmp_path / 'progress.jsonl').read_text().splitlines()]
+    assert {event['team'] for event in events if event['status'] == 'auditing'} == {'A01', 'B02'}
+    assert [event['status'] for event in events[:2]] == ['auditing', 'auditing']
+    assert len({event['worker'] for event in events}) == 2

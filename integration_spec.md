@@ -3673,3 +3673,23 @@ Staging audit failures still block staged validation and build.
 Retrying prepare after an incomplete attempt also clears prior command
 completion records, so download checks and audits run again rather than
 reusing successful commands from the previous attempt.
+
+
+### Parallel prepare audits
+
+Prepare runs the standard `chipathon-audit` command with up to workflow `jobs`
+project workers (`--jobs` overrides the workflow configuration). An explicit
+audit-command `--jobs` takes precedence. Audit every successful download-report
+record, including unchanged projects, with isolated per-project stdout/stderr
+capture. Preserve CSV rows, per-project diagnostics, configured pad totals,
+final errors, and combined log ordering in download-report order independent
+of completion order. Combine temporary project logs into the existing audit
+command log and clean temporary files after completion.
+
+Show live per-project `auditing`/`passed`/`audit error` worker rows using the
+same display and elapsed-time refresh as stage/build. Use a separate progress
+channel; progress and terminal escape sequences must not enter the combined
+audit log or CSV. Clear live rows before displaying the combined audit output.
+Keep prepare audit failures advisory and retain their status/logs. Direct
+`chipathon-audit --jobs N` also supports ordered parallel audits; default to
+one worker when invoked without the option outside workflow.

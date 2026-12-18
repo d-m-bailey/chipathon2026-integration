@@ -181,12 +181,12 @@ class Display:
                 self._render(team, slot)
             sys.stdout.flush()
 
-    def update(self, team, status):
+    def update(self, team, status, *, worker=None):
         with self.lock:
             if self.finished:
                 return
             self.rows[team] = status
-            worker = threading.get_ident()
+            worker = threading.get_ident() if worker is None else worker
             if worker not in self.workers:
                 self.workers[worker] = len(self.workers)
             slot = self.workers[worker]
