@@ -3626,7 +3626,10 @@ Containment failures report each offending shape occurrence with its owning
 cell name, shape type, layer/datatype, local bounding box, transformed top-level
 bounding box, and accumulated instance transform. Coordinates are in microns.
 For text, include its string and both local and transformed insertion points.
-These details are included in the audit CSV errors and displayed diagnostics.
+Keep per-shape details in displayed audit diagnostics and captured audit logs.
+The CSV errors field contains only one `geometry outside PR_bndry` summary
+per project with a pointer to the audit log, regardless of the number of
+offending shapes. Preserve other error categories in the CSV.
 
 
 ### SRAM source model compatibility conversion
@@ -3648,3 +3651,9 @@ LVS configs and integrated chip configs. Standalone generated configs use
 absolute paths to their own converted `sources/libraries` copies; retain
 unrelated PDK/LVS references. Track both original and generated SRAM hashes
 in the standalone manifest so staged LVS result fingerprints include them.
+
+
+Combining per-project audit CSV reports into `staging-audit.csv` must preserve
+complete diagnostic fields, including fields larger than Python CSV's default
+131072-character limit. Raise the reader limit to the platform-supported
+maximum; do not truncate diagnostics to fit that default.

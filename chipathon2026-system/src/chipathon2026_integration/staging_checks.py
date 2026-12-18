@@ -230,6 +230,24 @@ class Display:
             sys.stdout.flush()
 
 
+def merge_audit_csvs(csvs, destination):
+    """Preserve full diagnostic fields, including reports beyond csv's 128 KiB default."""
+    csv.field_size_limit(sys.maxsize)
+    header = None
+    rows = []
+    for path in csvs:
+        if path.exists():
+            with path.open(newline='') as handle:
+                reader = csv.DictReader(handle)
+                header = header or reader.fieldnames
+                rows.extend(reader)
+    if header:
+        with destination.open('w', newline='') as handle:
+            writer = csv.DictWriter(handle, fieldnames=header)
+            writer.writeheader()
+            writer.writerows(rows)
+
+
 def validate_projects(config, staging, run, state, values, report):
     from .workflow import commands, snapshot, save, STATE_LOCK
     from .gds_project_audit import parse_download_report
@@ -560,18 +578,6 @@ def validate_projects(config, staging, run, state, values, report):
         display.finish()
     # Keep the combined staging CSV alongside per-project reports.
     csvs = [run / 'projects' / team / 'audit.csv' for team in teams]
-    header = None
-    rows = []
-    for path in csvs:
-        if path.exists():
-            with path.open(newline='') as handle:
-                reader = csv.DictReader(handle)
-                header = header or reader.fieldnames
-                rows.extend(reader)
-    if header:
-        with (run / 'staging-audit.csv').open('w', newline='') as handle:
-            writer = csv.DictWriter(handle, fieldnames=header)
-            writer.writeheader()
-            writer.writerows(rows)
+    merge_audit_csvs(csvs, run / 'staging-audit.csv')
     if not all(results):
         raise ValueError('Staged project audit checks failed; see projects/<team>/status.json and per-project logs')

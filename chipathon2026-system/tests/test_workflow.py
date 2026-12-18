@@ -2278,3 +2278,26 @@ def test_stage_audit_selects_only_configured_def_variants(tmp_path, monkeypatch)
     assert '--project-def-root' not in seen[0]
     assert seen[0][seen[0].index('--project-def')+1] == str(root/'A/A09_A.def')
     assert not any('STALE' in argument for argument in seen[0])
+
+
+def test_merge_audit_csvs_preserves_large_diagnostic_fields(tmp_path):
+    import csv
+    from chipathon2026_integration.staging_checks import merge_audit_csvs
+    errors = ('cell="child", local bbox (0, 0)-(10, 10);\n' * 5000)
+    first, second = tmp_path / 'first.csv', tmp_path / 'second.csv'
+    for path, team, text in [(first, 'A01', errors), (second, 'B02', 'another error')]:
+        with path.open('w', newline='') as handle:
+            writer = csv.DictWriter(handle, fieldnames=['project', 'errors'])
+            writer.writeheader()
+            writer.writerow({'project': team, 'errors': text})
+    previous = csv.field_size_limit()
+    try:
+        csv.field_size_limit(131072)
+        destination = tmp_path / 'staging-audit.csv'
+        merge_audit_csvs([first, tmp_path / 'missing.csv', second], destination)
+        with destination.open(newline='') as handle:
+            rows = list(csv.DictReader(handle))
+        assert rows == [{'project': 'A01', 'errors': errors},
+                        {'project': 'B02', 'errors': 'another error'}]
+    finally:
+        csv.field_size_limit(previous)

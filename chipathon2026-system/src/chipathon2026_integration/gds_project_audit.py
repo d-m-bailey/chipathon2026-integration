@@ -943,6 +943,15 @@ def row_for_project(
     if match.errors:
         project_errors.extend(f"unmatched layout text: {name!r}" for name in match.unmatched_names)
 
+    csv_errors = []
+    containment_reported = False
+    for error in project_errors:
+        if error.startswith('geometry outside PR_bndry'):
+            if not containment_reported:
+                csv_errors.append('geometry outside PR_bndry (see audit log for shape details)')
+                containment_reported = True
+        else:
+            csv_errors.append(error)
     row = {
         "Team": record.team,
         "Top_cell": record.top_layout,
@@ -955,7 +964,7 @@ def row_for_project(
         **readiness,
         **match.fields,
         "unmatched": match.unmatched,
-        "errors": "; ".join(project_errors),
+        "errors": "; ".join(csv_errors),
     }
 
     totals = Counter(pin.pad_type for pin in pins)

@@ -122,7 +122,7 @@ pins:
     monkeypatch.setattr(audit,'inspect_gds',lambda **kwargs: audit.GdsInspection(
         10,10,OrderedDict((name,1) for name in ('VDD','wrong_signal' if failure == 'text' else 'signal','VSS')),
         computed_width_um=10,computed_height_um=10,block_type='analog',
-        containment_errors=['geometry outside PR_bndry on layer 81/0'] if failure == 'geometry' else []))
+        containment_errors=[f'geometry outside PR_bndry on layer 81/0: cell=child_{i} shape=box local bbox (0,0)-(10,10)' for i in range(3)] if failure == 'geometry' else []))
     report=tmp_path/'download.report'
     report.write_text('placeholder')
     output=tmp_path/'audit.csv'
@@ -131,7 +131,17 @@ pins:
     message = {'source': 'extra ports: EXTRA', 'geometry': 'geometry outside PR_bndry',
                'text': "unmatched layout text: 'wrong_signal'"}[failure]
     assert message in output.read_text()
-    assert message in capsys.readouterr().out
+    displayed = capsys.readouterr().out
+    assert message in displayed
+    if failure == 'geometry':
+        import csv
+        with output.open(newline='') as handle:
+            csv_errors = next(csv.DictReader(handle))['errors']
+        assert csv_errors.count('geometry outside PR_bndry') == 1
+        assert 'cell=child_' not in csv_errors
+        assert 'see audit log' in csv_errors
+        for i in range(3):
+            assert f'cell=child_{i}' in displayed
 
 
 def test_missing_sources_globs_and_includes_are_silently_skipped(tmp_path, capsys):
