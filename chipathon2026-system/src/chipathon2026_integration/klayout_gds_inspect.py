@@ -248,37 +248,55 @@ def _containment_errors(layout, top, boundary):
     dbu = float(layout.dbu)
     for layer in layout.layer_indexes():
         info = layout.get_info(layer)
-        outside = pya.Region(top.begin_shapes_rec(layer)) - enclosing
-        box = outside.bbox()
-        if not outside.is_empty() and not box.empty() and outside.area() > 0:
-            errors.append('geometry outside PR_bndry on layer %d/%d: bbox '
-                          '(%.12g, %.12g)-(%.12g, %.12g) um' % (
-                              info.layer, info.datatype, box.left * dbu, box.bottom * dbu,
-                              box.right * dbu, box.top * dbu))
-        # GDS text has an insertion point, not a physical glyph outline.
         iterator = top.begin_shapes_rec(layer)
-        escaped_text = 0
-        escaped_zero_width_paths = 0
         while not iterator.at_end():
             shape = iterator.shape()
+            transform = iterator.trans()
+            # Most geometry is contained: avoid polygon booleans for those shapes.
+            if not shape.is_text():
+                candidate = shape.bbox().transformed(transform)
+                if (boundary.left <= candidate.left and candidate.right <= boundary.right and
+                        boundary.bottom <= candidate.bottom and candidate.top <= boundary.top):
+                    iterator.next()
+                    continue
+            kind = None
+            outside = False
+            detail = ''
             if shape.is_text():
+                kind = 'text'
                 origin = shape.text.trans.disp
-                point = iterator.trans() * pya.Point(origin.x, origin.y)
-                if not (boundary.left <= point.x <= boundary.right and
-                        boundary.bottom <= point.y <= boundary.top):
-                    escaped_text += 1
+                point = transform * pya.Point(origin.x, origin.y)
+                outside = not (boundary.left <= point.x <= boundary.right and
+                               boundary.bottom <= point.y <= boundary.top)
+                detail = ' text=%r local origin=(%.12g, %.12g) um top origin=(%.12g, %.12g) um' % (
+                    shape.text.string, origin.x * dbu, origin.y * dbu, point.x * dbu, point.y * dbu)
             elif shape.is_path() and shape.path.width == 0:
-                points = [iterator.trans() * point for point in shape.path.each_point()]
-                if any(not (boundary.left <= point.x <= boundary.right and
-                            boundary.bottom <= point.y <= boundary.top) for point in points):
-                    escaped_zero_width_paths += 1
+                kind = 'zero-width path'
+                points = [transform * point for point in shape.path.each_point()]
+                outside = any(not (boundary.left <= point.x <= boundary.right and
+                                   boundary.bottom <= point.y <= boundary.top) for point in points)
+            else:
+                polygon = None
+                if shape.is_box():
+                    kind, polygon = 'box', pya.Polygon(shape.box)
+                elif shape.is_path():
+                    kind, polygon = 'path', shape.path.polygon()
+                elif shape.is_polygon():
+                    kind, polygon = 'polygon', shape.polygon
+                if polygon is not None:
+                    remainder = pya.Region(polygon.transformed(transform)) - enclosing
+                    outside = not remainder.is_empty() and remainder.area() > 0
+            if outside:
+                local = shape.bbox()
+                top_box = local.transformed(transform)
+                def bbox_text(box):
+                    return '(%.12g, %.12g)-(%.12g, %.12g) um' % (
+                        box.left * dbu, box.bottom * dbu, box.right * dbu, box.top * dbu)
+                errors.append('geometry outside PR_bndry on layer %d/%d: cell=%r shape=%s '
+                              'local bbox %s top bbox %s transform=%s%s' % (
+                                  info.layer, info.datatype, iterator.cell().name, kind,
+                                  bbox_text(local), bbox_text(top_box), transform, detail))
             iterator.next()
-        if escaped_text:
-            errors.append('geometry outside PR_bndry on layer %d/%d: %d text origin(s)' %
-                          (info.layer, info.datatype, escaped_text))
-        if escaped_zero_width_paths:
-            errors.append('geometry outside PR_bndry on layer %d/%d: %d zero-width path(s)' %
-                          (info.layer, info.datatype, escaped_zero_width_paths))
     return errors
 
 

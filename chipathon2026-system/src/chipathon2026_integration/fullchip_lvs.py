@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import glob
 import fcntl
 import json
 import os
@@ -1186,6 +1187,25 @@ def _prepare_lvs_source(
 ) -> tuple[Path, dict[str, Any] | None]:
     original = source.read_text(encoding="utf-8", errors="replace")
     normalized, updates = _normalize_legacy_lvs_devices(original)
+    if ('gf180mcu_fd_ip_sram' in str(source).lower() or
+            re.search(r'(?im)^\s*\.subckt\s+gf180mcu_fd_ip_sram\b|^\s*\.subckt\s+gf180mcu_fd_ip_sram__', original)):
+        count = 0
+        def replace_model(match):
+            nonlocal count
+            count += 1
+            return match.group(1) + '_05v0'
+        model = re.compile(r'(?<![\w])((?:gf180mcu_fd_pr__)?[np]fet)_06v0\b', re.I)
+        lines = []
+        for line in normalized.splitlines(keepends=True):
+            if not line.lstrip().startswith(('*', '.')):
+                # Preserve inline comments as well as full-line comments.
+                code, separator, comment = line.partition('$')
+                line = model.sub(replace_model, code) + separator + comment
+            lines.append(line)
+        normalized = ''.join(lines)
+        updates['sram_06v0_to_05v0'] = {
+            'instances_changed': count, 'subcircuits_updated': [],
+        }
     changes = sum(item["instances_changed"] for item in updates.values())
     if not changes:
         return source, None
@@ -1220,6 +1240,8 @@ def _prepare_lvs_source(
             f"{source} -> {destination}",
             flush=True,
         )
+    if updates.get('sram_06v0_to_05v0', {}).get('instances_changed'):
+        print(f'[LVS] updated SRAM 06v0 models to 05v0 in {source} -> {destination}', flush=True)
     return destination, {
         "kind": "legacy_xschem_device_syntax",
         "source": str(source.resolve()),
@@ -1340,6 +1362,36 @@ def generate_lvs_configs(
                     _project_cell_pattern_values(new_value, team)
                     if key in PROJECT_CELL_PATTERN_KEYS else [new_value]
                 )
+                if key == 'LVS_SPICE_FILES' and not new_value.startswith(f'${team_upper}_ROOT/'):
+                    resolved_config = resolve_json_variables(original)
+                    resolved_values = _as_list(resolved_config.get(key), key)
+                    original_values = _as_list(original.get(key), key)
+                    source_pattern = resolved_values[original_values.index(value)]
+                    roots = {**os.environ, 'LVS_ROOT': str(lvs_root.resolve()),
+                             'PDK_ROOT': str(pdk_root.resolve()), 'PDK': pdk,
+                             'LVS_BUILD_ROOT': str(output_root.resolve())}
+                    source_pattern = VARIABLE_RE.sub(
+                        lambda match: roots.get(match.group(1) or match.group(2), match.group(0)),
+                        source_pattern)
+                    if 'gf180mcu_fd_ip_sram' in source_pattern.lower():
+                        expanded_values = []
+                        for filename in sorted(glob.glob(str(Path(source_pattern).expanduser()))):
+                            source = Path(filename).resolve()
+                            if not source.is_file():
+                                continue
+                            digest = hashlib.sha256(str(source).encode()).hexdigest()[:16]
+                            relative = Path('libraries') / digest / source.name
+                            prepared, transformation = _prepare_lvs_source(source, sources_dir / relative)
+                            participant_sources.add(source)
+                            participant_sources.add(prepared.resolve())
+                            if transformation is not None:
+                                source_transformations.append({'team': team, **transformation})
+                                expanded_values.append('$LVS_BUILD_ROOT/sources/' + relative.as_posix())
+                            else:
+                                expanded_values.append(str(prepared))
+                        if not expanded_values:
+                            expanded_values = [new_value]
+
                 for new_value in expanded_values:
                     if key == "LVS_SPICE_FILES" and new_value.startswith(f"${team_upper}_ROOT/"):
                         relative = new_value.split("/", 1)[1]
@@ -1359,7 +1411,8 @@ def generate_lvs_configs(
                     if key in SOURCE_KEYS:
                         if new_value.startswith(f"${team_upper}_ROOT/"):
                             local_sources.append(team_root / new_value.split("/", 1)[1])
-                        elif new_value.startswith("$LVS_BUILD_ROOT/"):
+                        elif (new_value.startswith("$LVS_BUILD_ROOT/") and
+                              not new_value.startswith("$LVS_BUILD_ROOT/sources/libraries/")):
                             local_sources.append(output_root / new_value.split("/", 1)[1])
             if rewritten:
                 fragment[key] = rewritten

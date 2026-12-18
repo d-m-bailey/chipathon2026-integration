@@ -1054,3 +1054,13 @@ To generate stubs from an existing DEF, run:
 ```sh
 chipathon-integrate generate-interface-stubs path/to/project.def
 ```
+
+PR_bndry containment errors identify each offending shape's cell, type, layer,
+local and top-level bounding boxes (µm), and hierarchy transform. Text errors
+also include the text string and local/top-level insertion points. These
+details appear in the audit CSV and printed error list.
+
+LVS source preparation maps SRAM library `nfet_06v0`/`pfet_06v0` models to
+`nfet_05v0`/`pfet_05v0`. Changed copies go under the build `sources` directory;
+generated LVS configs point to those copies. Project and PDK SRAM sources
+(including globs) are supported, and originals are preserved.

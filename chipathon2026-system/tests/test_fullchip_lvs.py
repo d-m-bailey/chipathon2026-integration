@@ -1188,3 +1188,50 @@ def test_legacy_mim_conversion_preserves_nodes_other_parameters_and_original(tmp
     assert 'C3 a b $[other_model] l=1u w=2u' in text
     assert changes['updates']['mim_1p0fF']['subcircuits_updated'] == ['cap']
     assert 'updated mim_1p0fF instances' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('external', [False, True])
+def test_sram_sources_are_converted_and_configs_reference_copies(tmp_path, external):
+    integration, data, integrated, output, lvs_root = _write_inputs(tmp_path)
+    pdk_root = tmp_path / 'pdks'
+    relative = Path('gf180mcu_fd_ip_sram/spice/sram.spice')
+    source = (pdk_root / 'gf180mcuD/libs.ref' / relative if external else data / 'A01' / relative)
+    source.parent.mkdir(parents=True)
+    text = ('.subckt gf180mcu_fd_ip_sram__test d g s b\n'
+            'XM1 d g s b nfet_06v0 w=1u l=0.6u\n'
+            'XM2 d g s b pfet_06v0 w=2u l=0.6u\n'
+            '* nfet_06v0 pfet_06v0 must remain in comments\n'
+            '.ends\n')
+    source.write_text(text)
+    config_path = data / 'A01/remote/config/lvs_config.json'
+    config = json.loads(config_path.read_text())
+    config['LVS_SPICE_FILES'] = [
+        '$PDK_ROOT/$PDK/libs.ref/gf180mcu_fd_ip_sram/spice/*.spice'
+        if external else '$UPRJ_ROOT/' + relative.as_posix()]
+    config_path.write_text(json.dumps(config))
+    if external:
+        other_path = data / 'B02/remote/config/lvs_config.json'
+        other = json.loads(other_path.read_text())
+        other['LVS_SPICE_FILES'] = config['LVS_SPICE_FILES']
+        other_path.write_text(json.dumps(other))
+        second = source.with_name('second.spice')
+        second.write_text('.subckt gf180mcu_fd_ip_sram__other d g s b\n'
+                          'X1 d g s b gf180mcu_fd_pr__pfet_06v0\n.ends\n')
+    manifest = generate_lvs_configs(integration, data, integrated, output, lvs_root, pdk_root, 'gf180mcuD')
+    fragment = json.loads((output / 'configs/A01_lvs_config.json').read_text())
+    path = next(value for value in fragment['LVS_SPICE_FILES'] if value.endswith('/sram.spice'))
+    if external:
+        assert len(fragment['LVS_SPICE_FILES']) == 2
+        other_fragment = json.loads((output / 'configs/B02_lvs_config.json').read_text())
+        assert other_fragment['LVS_SPICE_FILES'] == fragment['LVS_SPICE_FILES']
+    assert path.startswith('$LVS_BUILD_ROOT/sources/')
+    generated = output / path.removeprefix('$LVS_BUILD_ROOT/')
+    normalized = generated.read_text()
+    assert 'XM1 d g s b nfet_05v0' in normalized
+    assert 'XM2 d g s b pfet_05v0' in normalized
+    assert '* nfet_06v0 pfet_06v0 must remain in comments' in normalized
+    assert source.read_text() == text
+    assert str(source.resolve()) in manifest['hashes']
+    assert str(generated.resolve()) in manifest['hashes']
+    transformation = next(item for item in manifest['source_transformations'] if item['source'] == str(source.resolve()))
+    assert transformation['updates']['sram_06v0_to_05v0']['instances_changed'] == 2

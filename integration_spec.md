@@ -3552,8 +3552,8 @@ Recursively inspect every layer and all referenced cells, applying hierarchy
 transforms and array placements. Do not apply the physical-content sizing
 exclusions to this check: standard-cell fillers, secondary ESD, metals and other
 non-device layers must also fit. Boundary-touching geometry is permitted;
-geometry outside is an audit failure, reported by layer/datatype and outside
-bounding box. GDS text containment uses transformed insertion points, since
+geometry outside is an audit failure, reported per shape occurrence with
+layer/datatype and local and transformed shape bounding boxes. GDS text containment uses transformed insertion points, since
 rendered glyph outlines are not physical stream geometry. Preserve boundary
 markers and source geometry. Keep existing missing/invalid PR-boundary diagnostics
 separate; when no valid boundary exists, report containment as not checked rather
@@ -3620,3 +3620,25 @@ terminals onto each `.subckt` continuation line, wrapping at 80 UTF-8 bytes
 including the `+ ` prefix (excluding the newline). Never split a terminal name;
 a name too long to fit may occupy its own longer line. Finish with `.ends`.
 Provide `generate-interface-stubs <project.def>` for existing DEF files.
+
+
+Containment failures report each offending shape occurrence with its owning
+cell name, shape type, layer/datatype, local bounding box, transformed top-level
+bounding box, and accumulated instance transform. Coordinates are in microns.
+For text, include its string and both local and transformed insertion points.
+These details are included in the audit CSV errors and displayed diagnostics.
+
+
+### SRAM source model compatibility conversion
+
+For SPICE sources from `gf180mcu_fd_ip_sram` (identified by library path or
+SRAM subcircuit names), map `nfet_06v0` to `nfet_05v0` and `pfet_06v0` to
+`pfet_05v0`, including `gf180mcu_fd_pr__`-prefixed models, ignoring model case.
+Preserve comments and source originals. Apply alongside existing source
+normalizations and write changed copies below the LVS build `sources`
+directory. Generated project LVS configs reference these copies using
+`$LVS_BUILD_ROOT`; include original/generated hashes and conversion counts
+in source transformation metadata. Resolve PDK/LVS variables and SRAM source
+globs to convert all matching files, including sources in included configs.
+Shared external SRAM libraries remain library definitions rather than
+cross-project participant definition conflicts.

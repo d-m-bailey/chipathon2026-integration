@@ -262,5 +262,16 @@ def test_audit_all_hierarchical_shapes_must_fit_pr_boundary(tmp_path, scenario, 
     assert bool(inspection.containment_errors) == outside
     if outside:
         assert 'geometry outside PR_bndry on layer 34/0' in inspection.containment_errors[0]
+        message = inspection.containment_errors[0]
+        assert "cell='fill'" in message
+        assert 'local bbox ' in message and 'top bbox ' in message
+        assert 'shape=' in message and 'transform=' in message
+        if scenario == 'outside_text_translated':
+            assert 'local origin=(0, 0) um' in message
+            assert 'top origin=(101, 20) um' in message
+            assert "text='label'" in message
+        if scenario == 'outside_zero_width_path':
+            assert 'shape=zero-width path' in message
+
     # These cells are excluded from content-size selection, but not containment.
     assert (inspection.computed_width_um,inspection.computed_height_um) == (0,0)
