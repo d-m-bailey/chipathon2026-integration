@@ -1266,3 +1266,32 @@ def test_standalone_converts_external_sram_reference(tmp_path, monkeypatch, patt
     assert source.read_text() == text
     assert json.loads(config_path.read_text()) == original
     assert str(source) in result['hashes'] and str(copied) in result['hashes']
+
+
+@pytest.mark.parametrize('failure', ['transient_then_success', 'transient_exhausted', 'permanent'])
+def test_revision_fetch_retries_transport_errors_and_preserves_stderr(monkeypatch, failure):
+    import subprocess
+    from types import SimpleNamespace
+    from chipathon2026_integration import fullchip_lvs as lvs
+    calls, sleeps = [], []
+    detail = "fatal: couldn't find remote ref refs/heads/main" if failure == 'permanent' else 'error: RPC failed; curl 92 HTTP/2 stream was not closed cleanly'
+    def git(argv, **kwargs):
+        if 'fetch' in argv:
+            calls.append(argv)
+            if failure != 'transient_then_success' or len(calls) == 1:
+                raise subprocess.CalledProcessError(128, argv, stderr=detail)
+        if 'rev-parse' in argv:
+            return SimpleNamespace(stdout='a' * 40)
+        return SimpleNamespace(stdout='2026-12-19T00:00:00+00:00')
+    monkeypatch.setattr(lvs.subprocess, 'run', git)
+    monkeypatch.setattr(lvs.time, 'sleep', sleeps.append)
+    if failure == 'transient_then_success':
+        assert lvs.resolve_repo_revision('owner/repo', 'main') == 'a' * 40
+        assert len(calls) == 2 and sleeps == [1]
+    else:
+        with pytest.raises(ConfigError) as error:
+            lvs.resolve_repo_revision('owner/repo', 'main')
+        assert detail in str(error.value)
+        assert 'owner/repo@main' in str(error.value)
+        assert len(calls) == (1 if failure == 'permanent' else 3)
+        assert sleeps == ([] if failure == 'permanent' else [1, 2])

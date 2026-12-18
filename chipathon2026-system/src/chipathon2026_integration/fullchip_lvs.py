@@ -225,6 +225,30 @@ def get_repo_file(session: requests.Session, repo: str, ref: str, path: str) -> 
     return response.content if pointer is None else _download_lfs(session, repo, ref, *pointer)
 
 
+def _remote_git(argv, context):
+    """Retry transient transport failures and retain Git's actual diagnostic."""
+    for attempt in range(1, 4):
+        try:
+            return subprocess.run(argv, text=True, check=True, capture_output=True)
+        except subprocess.CalledProcessError as exc:
+            detail = (exc.stderr or exc.stdout or '').strip()
+            lowered = detail.lower()
+            permanent = any(value in lowered for value in (
+                'repository not found', 'authentication failed', 'could not read username',
+                'permission denied', "couldn't find remote ref", 'remote branch not found'))
+            transient = any(value in lowered for value in (
+                'rpc failed', 'http/2', 'http2', 'http/3', 'early eof', 'timed out', 'timeout',
+                'connection', 'could not resolve', 'temporary failure', 'remote end hung up',
+                'unexpected disconnect', 'tls', 'ssl', '429', '500', '502', '503', '504'))
+            if permanent or not transient or attempt == 3:
+                raise ConfigError(f'{context}: git failed ({exc.returncode}) after {attempt} '
+                                  f'attempt(s): {detail or "no diagnostic from git"}') from exc
+            delay = attempt
+            print(f'WARNING: {context}: git attempt {attempt}/3 failed: {detail}; '
+                  f'retrying in {delay}s', file=sys.stderr, flush=True)
+            time.sleep(delay)
+
+
 def resolve_repo_revision(repo: str, ref: str) -> str:
     # Git's ls-remote protocol exposes the branch-tip SHA but not its commit
     # timestamp. Fetch only the tip commit metadata into a temporary repository
@@ -234,13 +258,13 @@ def resolve_repo_revision(repo: str, ref: str) -> str:
             ["git", "init", "--quiet", temporary],
             text=True, check=True, capture_output=True,
         )
-        subprocess.run(
+        _remote_git(
             [
                 "git", "-C", temporary, "fetch", "--quiet", "--depth=1",
                 "--filter=tree:0", "--no-tags", f"https://github.com/{repo}.git",
                 f"refs/heads/{ref}",
             ],
-            text=True, check=True, capture_output=True,
+            f'fetching {repo}@{ref}',
         )
         revision = subprocess.run(
             ["git", "-C", temporary, "rev-parse", "FETCH_HEAD"],
@@ -256,9 +280,9 @@ def resolve_repo_revision(repo: str, ref: str) -> str:
 
 
 def resolve_default_branch(repo: str) -> str:
-    result = subprocess.run(
+    result = _remote_git(
         ["git", "ls-remote", "--symref", f"https://github.com/{repo}.git", "HEAD"],
-        text=True, check=True, capture_output=True,
+        f'resolving default branch for {repo}',
     )
     for line in result.stdout.splitlines():
         match = re.fullmatch(r"ref:\s+refs/heads/(\S+)\s+HEAD", line)

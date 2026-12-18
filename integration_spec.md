@@ -3693,3 +3693,11 @@ audit log or CSV. Clear live rows before displaying the combined audit output.
 Keep prepare audit failures advisory and retain their status/logs. Direct
 `chipathon-audit --jobs N` also supports ordered parallel audits; default to
 one worker when invoked without the option outside workflow.
+
+
+Repository revision/default-branch Git queries retry recognized transient
+transport failures up to three total attempts with one- and two-second delays.
+Do not retry recognized missing repository/ref or authentication/permission
+failures. Preserve Git stderr (stdout fallback), repository/ref context, exit
+status and attempt count in final errors; warnings report transient attempts.
+Continue to resolve revisions from fetched Git metadata without an API fallback.
