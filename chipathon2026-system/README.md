@@ -1070,3 +1070,7 @@ Standalone project configs generated during staging also convert external
 PDK SRAM sources. Their rewritten references point to per-project
 `sources/libraries` copies beside the generated config. Downloaded/original
 configs retain their original paths.
+
+Prepare completes and saves candidates even when download audits fail. Warnings,
+return codes, logs, and the run's audit CSV retain the failures for review.
+Staging audits must still pass before build.

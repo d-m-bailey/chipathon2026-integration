@@ -3657,3 +3657,11 @@ Combining per-project audit CSV reports into `staging-audit.csv` must preserve
 complete diagnostic fields, including fields larger than Python CSV's default
 131072-character limit. Raise the reader limit to the platform-supported
 maximum; do not truncate diagnostics to fit that default.
+
+
+Prepare audit failures are advisory: run every configured prepare audit, retain
+its nonzero return code and log in run state, preserve this invocation's CSV
+snapshot when written, and print a warning. Save candidates, baseline, changes,
+and selection normally and complete prepare successfully despite audit failure.
+Invalid audit command configuration or failure to launch remains an error.
+Staging audit failures still block staged validation and build.

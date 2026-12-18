@@ -2301,3 +2301,29 @@ def test_merge_audit_csvs_preserves_large_diagnostic_fields(tmp_path):
                         {'project': 'B02', 'errors': 'another error'}]
     finally:
         csv.field_size_limit(previous)
+
+
+def test_prepare_audit_failures_save_candidates_and_reports(tmp_path, capsys):
+    run, invoke = setup(tmp_path)
+    config_path = tmp_path / 'workflow.yaml'
+    config = yaml.safe_load(config_path.read_text())
+    config['commands']['audit'] = [[sys.executable, '-c',
+        "from pathlib import Path; Path('data/audit.csv').write_text('Team,errors\\nA01,audit failed\\n'); raise SystemExit(1)"],
+        [sys.executable, '-c', "print('second audit ran'); raise SystemExit(2)"]]
+    config_path.write_text(yaml.safe_dump(config))
+    assert invoke('prepare') == 0
+    state = json.loads((run / 'state.json').read_text())
+    assert 'A01/info.yaml' in state['candidates']
+    assert (run / 'selection.json').is_file()
+    assert (run / 'audit.csv').read_bytes() == (tmp_path / 'data/audit.csv').read_bytes()
+    assert state['steps']['audit---0']['returncode'] == 1
+    assert state['steps']['audit---1']['returncode'] == 2
+    output = capsys.readouterr().out
+    assert 'prepare will continue' in output
+    assert 'second audit ran' in output
+    assert 'Preparation complete.' in output
+    (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml']}))
+    # Staging reuses the audit commands, but must still reject their failure.
+    assert invoke('stage') == 1
+    assert (tmp_path / 'integration-data/A01/info.yaml').is_file()
+    assert invoke('build') == 1

@@ -164,7 +164,12 @@ def commands(config: dict, phase: str, values: dict, run: Path, state: dict) -> 
             state['steps'][key].update(returncode=returncode, status='pass' if returncode == 0 else 'fail')
             save(run / 'state.json', state)
         if returncode:
-            raise ValueError(f'{key} failed ({returncode}); see {log}')
+            message = f'{key} failed ({returncode}); see {log}'
+            if phase == 'audit' and config.get('_prepare_audit'):
+                print(f'WARNING: {message}; prepare will continue. Staging audits remain required.',
+                      flush=True)
+            else:
+                raise ValueError(message)
 
 
 def _show_file_diff(name: str, data: Path, staging: Path) -> None:
@@ -810,7 +815,7 @@ def execute(args) -> None:
             # Download validation covers the complete report, including reused projects.
             values['download_audit_report'] = str(report_path)
             values['download_audit_csv'] = str(data / 'audit.csv')
-            audit_config = {**config, 'commands': dict(config['commands'])}
+            audit_config = {**config, 'commands': dict(config['commands']), '_prepare_audit': True}
             audit_config['commands']['audit'] = [
                 [arg.replace('{run_root}/audit.csv', '{download_audit_csv}')
                  for arg in command]
