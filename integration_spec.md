@@ -3642,3 +3642,9 @@ in source transformation metadata. Resolve PDK/LVS variables and SRAM source
 globs to convert all matching files, including sources in included configs.
 Shared external SRAM libraries remain library definitions rather than
 cross-project participant definition conflicts.
+
+The SRAM compatibility conversion applies equally to standalone/staged project
+LVS configs and integrated chip configs. Standalone generated configs use
+absolute paths to their own converted `sources/libraries` copies; retain
+unrelated PDK/LVS references. Track both original and generated SRAM hashes
+in the standalone manifest so staged LVS result fingerprints include them.

@@ -1064,3 +1064,8 @@ LVS source preparation maps SRAM library `nfet_06v0`/`pfet_06v0` models to
 `nfet_05v0`/`pfet_05v0`. Changed copies go under the build `sources` directory;
 generated LVS configs point to those copies. Project and PDK SRAM sources
 (including globs) are supported, and originals are preserved.
+
+Standalone project configs generated during staging also convert external
+PDK SRAM sources. Their rewritten references point to per-project
+`sources/libraries` copies beside the generated config. Downloaded/original
+configs retain their original paths.

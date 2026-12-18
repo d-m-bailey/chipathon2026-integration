@@ -804,6 +804,30 @@ def _rewrite_source(value: str, config: dict[str, Any], team: str, team_root: Pa
     return f"${team.upper()}_ROOT/{relative}"
 
 
+def _prepare_external_sram_sources(value, config, sources_dir, *, lvs_root, pdk_root, pdk,
+                                   build_root):
+    """Return converted external SRAM files for both standalone and chip configs."""
+    resolved = resolve_json_variables(config)
+    values = _as_list(config.get('LVS_SPICE_FILES'), 'LVS_SPICE_FILES')
+    pattern = _as_list(resolved.get('LVS_SPICE_FILES'), 'LVS_SPICE_FILES')[values.index(value)]
+    roots = {**os.environ, 'LVS_ROOT': str(lvs_root.resolve()),
+             'PDK_ROOT': str(pdk_root.resolve()), 'PDK': pdk,
+             'LVS_BUILD_ROOT': str(build_root.resolve())}
+    pattern = VARIABLE_RE.sub(
+        lambda match: roots.get(match.group(1) or match.group(2), match.group(0)), pattern)
+    if 'gf180mcu_fd_ip_sram' not in pattern.lower():
+        return []
+    results = []
+    for filename in sorted(glob.glob(str(Path(pattern).expanduser()))):
+        source = Path(filename).resolve()
+        if source.is_file():
+            digest = hashlib.sha256(str(source).encode()).hexdigest()[:16]
+            destination = sources_dir / 'libraries' / digest / source.name
+            prepared, transformation = _prepare_lvs_source(source, destination)
+            results.append((source, prepared, transformation))
+    return results
+
+
 def _namespace_project_flatglob(value: str, team: str) -> str:
     """Limit an ordinary project flatglob to its integrated cell namespace."""
     value = value.strip()
@@ -1363,34 +1387,18 @@ def generate_lvs_configs(
                     if key in PROJECT_CELL_PATTERN_KEYS else [new_value]
                 )
                 if key == 'LVS_SPICE_FILES' and not new_value.startswith(f'${team_upper}_ROOT/'):
-                    resolved_config = resolve_json_variables(original)
-                    resolved_values = _as_list(resolved_config.get(key), key)
-                    original_values = _as_list(original.get(key), key)
-                    source_pattern = resolved_values[original_values.index(value)]
-                    roots = {**os.environ, 'LVS_ROOT': str(lvs_root.resolve()),
-                             'PDK_ROOT': str(pdk_root.resolve()), 'PDK': pdk,
-                             'LVS_BUILD_ROOT': str(output_root.resolve())}
-                    source_pattern = VARIABLE_RE.sub(
-                        lambda match: roots.get(match.group(1) or match.group(2), match.group(0)),
-                        source_pattern)
-                    if 'gf180mcu_fd_ip_sram' in source_pattern.lower():
+                    external_sources = _prepare_external_sram_sources(
+                        value, original, sources_dir, lvs_root=lvs_root, pdk_root=pdk_root,
+                        pdk=pdk, build_root=output_root)
+                    if external_sources:
                         expanded_values = []
-                        for filename in sorted(glob.glob(str(Path(source_pattern).expanduser()))):
-                            source = Path(filename).resolve()
-                            if not source.is_file():
-                                continue
-                            digest = hashlib.sha256(str(source).encode()).hexdigest()[:16]
-                            relative = Path('libraries') / digest / source.name
-                            prepared, transformation = _prepare_lvs_source(source, sources_dir / relative)
-                            participant_sources.add(source)
-                            participant_sources.add(prepared.resolve())
+                        for source, prepared, transformation in external_sources:
+                            participant_sources.update((source, prepared.resolve()))
                             if transformation is not None:
                                 source_transformations.append({'team': team, **transformation})
-                                expanded_values.append('$LVS_BUILD_ROOT/sources/' + relative.as_posix())
+                                expanded_values.append('$LVS_BUILD_ROOT/' + prepared.relative_to(output_root).as_posix())
                             else:
                                 expanded_values.append(str(prepared))
-                        if not expanded_values:
-                            expanded_values = [new_value]
 
                 for new_value in expanded_values:
                     if key == "LVS_SPICE_FILES" and new_value.startswith(f"${team_upper}_ROOT/"):

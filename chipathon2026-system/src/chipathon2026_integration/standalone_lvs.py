@@ -9,7 +9,8 @@ from .errors import IntegrationError
 from .fullchip import file_sha256, json_dump
 from .fullchip_lvs import (_flatten_project_lvs_config, _rewrite_project_root,
                           _rewrite_project_layout_file, _rewrite_source, _as_list,
-                          SOURCE_KEYS, ensure_lvs_root, _prepare_lvs_source)
+                          SOURCE_KEYS, ensure_lvs_root, _prepare_lvs_source,
+                          _prepare_external_sram_sources)
 from .lvs import resolve_project_data, load_lvs_config
 from .paths import LVS_ROOT
 
@@ -44,9 +45,9 @@ def generate_standalone_configs(data_root: Path, teams, output: Path, *, lvs_roo
             transformations = []
             for key in SOURCE_KEYS:
                 if key in original:
-                    modified[key] = [_rewrite_source(value, original, team, data_root / team)
-                                     for value in _as_list(original[key], key)]
-                    for index, reference in enumerate(modified[key]):
+                    modified[key] = []
+                    for value in _as_list(original[key], key):
+                        reference = _rewrite_source(value, original, team, data_root / team)
                         prefix = f'${team.upper()}_ROOT/'
                         if reference.startswith(prefix):
                             relative = reference[len(prefix):]
@@ -55,8 +56,21 @@ def generate_standalone_configs(data_root: Path, teams, output: Path, *, lvs_roo
                             if key == 'LVS_SPICE_FILES':
                                 prepared, transformation = _prepare_lvs_source(source, directory / 'sources' / relative)
                                 if transformation:
-                                    modified[key][index] = str(prepared.resolve())
+                                    reference = str(prepared.resolve())
+                                    sources.append(prepared)
                                     transformations.append(transformation)
+                        elif key == 'LVS_SPICE_FILES':
+                            external_sources = _prepare_external_sram_sources(
+                                value, original, directory / 'sources', lvs_root=lvs_root,
+                                pdk_root=pdk_root, pdk=pdk, build_root=directory)
+                            if external_sources:
+                                for source, prepared, transformation in external_sources:
+                                    modified[key].append(str(prepared.resolve()))
+                                    sources.extend((source, prepared))
+                                    if transformation:
+                                        transformations.append(transformation)
+                                continue
+                        modified[key].append(reference)
             modified.update(LVS_ROOT=str(lvs_root), PDK_ROOT=str(pdk_root), PDK=pdk)
             json_dump(target, modified)
             projects[team] = {'status': 'ready', 'config': str(target), 'gds_file': str(gds.resolve()),

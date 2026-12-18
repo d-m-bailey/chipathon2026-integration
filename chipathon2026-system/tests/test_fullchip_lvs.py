@@ -1235,3 +1235,34 @@ def test_sram_sources_are_converted_and_configs_reference_copies(tmp_path, exter
     assert str(generated.resolve()) in manifest['hashes']
     transformation = next(item for item in manifest['source_transformations'] if item['source'] == str(source.resolve()))
     assert transformation['updates']['sram_06v0_to_05v0']['instances_changed'] == 2
+
+
+@pytest.mark.parametrize('pattern', [False, True])
+def test_standalone_converts_external_sram_reference(tmp_path, monkeypatch, pattern):
+    from chipathon2026_integration import standalone_lvs
+    integration, data, integrated, output, lvs_root = _write_inputs(tmp_path)
+    monkeypatch.setattr(standalone_lvs, 'ensure_lvs_root', lambda _: None)
+    pdk_root = tmp_path / 'pdks'
+    source = pdk_root / 'gf180mcuD/libs.ref/gf180mcu_fd_ip_sram/spice/gf180mcu_fd_ip_sram__sram256x8m8wm1.spice'
+    source.parent.mkdir(parents=True)
+    text = '.subckt gf180mcu_fd_ip_sram__sram256x8m8wm1 d g s b\nX1 d g s b nfet_06v0\nX2 d g s b pfet_06v0\n.ends\n'
+    source.write_text(text)
+    reference = '$PDK_ROOT/$PDK/libs.ref/gf180mcu_fd_ip_sram/spice/' + ('*.spice' if pattern else source.name)
+    other_references = ['$LVS_ROOT/spice/gf180mcu_dummy.spice',
+                        '$PDK_ROOT/$PDK/libs.ref/gf180mcu_fd_sc_mcu9t5v0/spice/*.spice']
+    config_path = data / 'A01/remote/config/lvs_config.json'
+    original = json.loads(config_path.read_text())
+    original['LVS_SPICE_FILES'] = [reference, *other_references]
+    config_path.write_text(json.dumps(original))
+    manifest = standalone_lvs.generate_standalone_configs(data, ['A01'], output,
+        lvs_root=lvs_root, pdk_root=pdk_root, pdk='gf180mcuD')
+    result = manifest['projects']['A01']
+    assert result['status'] == 'ready', result
+    config = json.loads(Path(result['config']).read_text())
+    copied = Path(config['LVS_SPICE_FILES'][0])
+    assert copied.is_relative_to(output / 'A01/sources/libraries')
+    assert 'nfet_05v0' in copied.read_text() and 'pfet_05v0' in copied.read_text()
+    assert config['LVS_SPICE_FILES'][1:] == other_references
+    assert source.read_text() == text
+    assert json.loads(config_path.read_text()) == original
+    assert str(source) in result['hashes'] and str(copied) in result['hashes']
