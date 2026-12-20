@@ -1092,3 +1092,8 @@ After changing chip YAMLs (for example, dropping a project), use
 to revalidate existing data without another prepare or download. Prior state
 is archived under `config-before-N`; normal staging review and audit still
 apply. Removed projects' stored files are retained. Then run build normally.
+
+Deleting a project's `checks/projects/<team>/lvs` directory, or its
+`work/ext/<TOP_LAYOUT>.layout.spice`, makes the next stage rerun that project's
+extraction and LVS. Empty extracted netlists also trigger a rerun. Other
+projects' cached checks remain eligible for reuse.

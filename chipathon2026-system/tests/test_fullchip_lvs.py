@@ -1108,7 +1108,7 @@ def test_project_lvs_native_order_without_netlist_repair(tmp_path, monkeypatch, 
     from chipathon2026_integration import fullchip_lvs as module
     root = tmp_path / 'tools'
     config = tmp_path / 'project.json'
-    config.write_text('{}')
+    config.write_text('{"TOP_LAYOUT":"project"}')
     work = tmp_path / 'work'
     (work / 'ext').mkdir(parents=True)
     netlist = work / 'ext/project.layout.spice'
@@ -1311,3 +1311,31 @@ def test_ppolyf_u_1k_resistors_use_subcircuit_prefix_and_keep_bulk(tmp_path, par
     assert transformation['updates']['ppolyf_u']['instances_changed'] == 1
     assert _normalize_legacy_lvs_devices(expected)[0] == expected
     assert _normalize_legacy_lvs_devices('R1 a b GND ppolyf_u_1k_other W=2u L=3u\n')[0] == 'R1 a b GND ppolyf_u_1k_other W=2u L=3u\n'
+
+
+@pytest.mark.parametrize('extraction_status', [0, 7])
+def test_missing_project_netlist_forces_extraction_before_lvs(tmp_path, monkeypatch, extraction_status):
+    from types import SimpleNamespace
+    from chipathon2026_integration import fullchip_lvs as module
+    config = tmp_path / 'project.json'
+    config.write_text('{"TOP_LAYOUT":"project"}')
+    work = tmp_path / 'work'
+    work.mkdir()
+    (work / 'layout.cells').write_text('stale hierarchy')
+    calls = []
+    def run(argv, **kwargs):
+        name = Path(argv[0]).name
+        calls.append((name, argv[1:]))
+        if name == 'run_extract' and not extraction_status:
+            assert not (work / 'layout.cells').exists()
+            netlist = work / 'ext/project.layout.spice'
+            netlist.parent.mkdir()
+            netlist.write_text('.subckt project a b\n.ends\n')
+        return SimpleNamespace(returncode=extraction_status if name == 'run_extract' else 0, stdout='', stderr='')
+    monkeypatch.setattr(module.subprocess, 'run', run)
+    assert module.run_project_lvs(config, tmp_path / 'tools', work, tmp_path / 'logs',
+        tmp_path / 'signoff', tmp_path / 'pdks', 'gf180mcuD') == extraction_status
+    assert [name for name, _ in calls] == (['set_lvs_env.py', 'run_extract'] if extraction_status else
+        ['set_lvs_env.py', 'run_extract', 'run_full_lvs', 'check_extraction'])
+    if not extraction_status:
+        assert calls[2][1] == ['--noextract', str(config)]

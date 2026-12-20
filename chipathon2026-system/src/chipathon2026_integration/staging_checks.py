@@ -334,6 +334,21 @@ def validate_projects(config, staging, run, state, values, report):
                 command[index:index + 2] = ['--config', '{project_lvs_config}']
             lvs_commands.append(command)
         lvs_file = Path(local['project_lvs_config'])
+        expected_lvs_netlists = []
+        lvs_outputs_available = True
+        for command in lvs_commands:
+            if '--output' in command:
+                from .fullchip_lvs import project_layout_netlist
+                output = Path(command[command.index('--output') + 1].format_map(local))
+                if not output.is_absolute():
+                    output = Path(config.get('_cwd', Path.cwd())) / output
+                try:
+                    path = project_layout_netlist(lvs_file, output / 'work')
+                    expected_lvs_netlists.append(path)
+                    if not path.is_file() or path.stat().st_size == 0:
+                        lvs_outputs_available = False
+                except (OSError, ValueError, IntegrationError):
+                    lvs_outputs_available = False
         fingerprints = {}
         project_files = snapshot(staging / team)
         gds_sha256 = None
@@ -380,7 +395,7 @@ def validate_projects(config, staging, run, state, values, report):
                     lvs_cache = saved_lvs
             except (OSError, ValueError):
                 pass
-        reuse_lvs = (not config.get('_force_checks') and lvs_cache.get('fingerprint') == fingerprints.get('lvs')
+        reuse_lvs = (lvs_outputs_available and not config.get('_force_checks') and lvs_cache.get('fingerprint') == fingerprints.get('lvs')
                      and lvs_cache.get('result') in ('pass', 'fail'))
         candidates = [('run state', previous.get('drc_cache', {}))]
         for source, path in [('project status', directory / 'status.json'), ('shared cache', shared_path)]:
@@ -444,7 +459,8 @@ def validate_projects(config, staging, run, state, values, report):
                 if drc_cache.get('error'):
                     result['drc_error'] = drc_cache['error']
                 return drc_cache['result'] == 'pass'
-            artifact_paths = [directory / 'audit.csv'] if phase == 'audit' else []
+            artifact_paths = ([directory / 'audit.csv'] if phase == 'audit' else
+                              expected_lvs_netlists if phase == 'lvs' else [])
             if phase == 'drc':
                 for command in templates:
                     if '--output' in command:

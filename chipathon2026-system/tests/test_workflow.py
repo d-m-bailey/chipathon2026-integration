@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 
 import yaml
+import pytest
 
 from chipathon2026_integration.workflow import main
 
@@ -2415,3 +2416,48 @@ def test_accept_project_removal_without_prepare_or_download(tmp_path):
     assert (tmp_path / 'integration-data/B02/info.yaml').read_text() == 'B02 staged version'
     assert (tmp_path / 'order').read_text().splitlines().count('download') == 1
     assert invoke('build') == 0
+
+
+@pytest.mark.parametrize('remove', ['netlist', 'directory', 'empty'])
+def test_missing_project_layout_netlist_invalidates_only_its_lvs_cache(tmp_path, monkeypatch, remove):
+    import shutil
+    from chipathon2026_integration import workflow
+    from chipathon2026_integration.staging_checks import validate_projects
+    staging = tmp_path / 'staging'
+    report = tmp_path / 'staging.report'
+    for team in ('A01', 'B09'):
+        (staging / team).mkdir(parents=True)
+        (staging / team / 'core.spice').write_text('source')
+        modified = tmp_path / 'staged-project-configs' / team / 'lvs_config.json'
+        modified.parent.mkdir(parents=True)
+        modified.write_text('{"TOP_LAYOUT":"core"}')
+    report.write_text(f'Data root: {staging}\n' + ''.join(
+        f'{team}: staged\n  GDS saved: core.gds\n' for team in ('A01', 'B09')))
+    output = str(tmp_path / 'checks/projects/{team}/lvs')
+    config = {'chips': [], '_jobs': 1, 'commands': {'staging_audit': [['audit']],
+        'project_drc': [['drc']], 'project_lvs': [['lvs', '--output', output]]}}
+    calls = []
+    def commands(config, phase, values, run, state):
+        calls.append((values['team'], phase))
+        if phase == 'project_lvs':
+            netlist = Path(output.format_map(values)) / 'work/ext/core.layout.spice'
+            netlist.parent.mkdir(parents=True, exist_ok=True)
+            netlist.write_text('extracted layout')
+    monkeypatch.setattr(workflow, 'commands', commands)
+    state = {'steps': {}}
+    validate_projects(config, staging, tmp_path, state, {}, report)
+    count = len(calls)
+    validate_projects(config, staging, tmp_path, state, {}, report)
+    assert len(calls) == count
+    path = tmp_path / 'checks/projects/B09/lvs/work/ext/core.layout.spice'
+    if remove == 'directory':
+        shutil.rmtree(path.parents[2])
+    elif remove == 'empty':
+        path.write_text('')
+    else:
+        path.unlink()
+    validate_projects(config, staging, tmp_path, state, {}, report)
+    assert calls[count:] == [('B09', 'project_lvs')]
+    assert path.read_text() == 'extracted layout'
+    assert not state['project_checks']['B09'].get('lvs_reused')
+    assert state['project_checks']['A01']['lvs_reused']

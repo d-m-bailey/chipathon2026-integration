@@ -3724,3 +3724,17 @@ their stored files are retained. Preserve project/chip check caches whose
 normal fingerprints remain valid. Reject this flag on prepare/build and
 reject use without an existing prepared candidate set. Changed configurations
 without this explicit flag continue to fail the configuration identity guard.
+
+
+Project LVS cache reuse additionally requires the configured output's
+`work/ext/<TOP_LAYOUT>.layout.spice` to exist and be nonempty. Missing/empty
+netlists, including a deleted project LVS output directory, invalidate both
+run-local and shared LVS cache reuse for that project. Leave other projects
+and valid DRC/audit caches eligible for reuse. Track extracted netlists among
+LVS artifacts. For standalone project LVS, after successful environment
+preflight, missing/empty layout SPICE requires deleting stale `layout.cells`,
+invoking `run_extract`, verifying a nonempty layout SPICE was produced, then
+`run_full_lvs --noextract` and `check_extraction`. Extraction failure stops
+before comparison and retains its nonzero exit status. Preserve the existing
+native project flow when the extracted netlist already exists; do not repair
+project netlists.

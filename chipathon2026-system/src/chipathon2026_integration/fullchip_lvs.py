@@ -1744,6 +1744,14 @@ def _extraction_artifacts_complete(ext_dir: Path, top_layout: str) -> tuple[bool
     return True, "complete"
 
 
+def project_layout_netlist(config: Path, work_root: Path) -> Path:
+    data = resolve_json_variables(load_lvs_config(config))
+    top = data.get('TOP_LAYOUT')
+    if not isinstance(top, str) or not top or '$' in top or '/' in top or top in ('.', '..'):
+        raise ConfigError(f'project LVS configuration has invalid TOP_LAYOUT: {config}')
+    return work_root / 'ext' / f'{top}.layout.spice'
+
+
 def run_project_lvs(config: Path, lvs_root: Path, work_root: Path, log_root: Path,
                     signoff_root: Path, pdk_root: Path, pdk: str, *,
                     environment: dict[str, str] | None = None) -> int:
@@ -1766,7 +1774,22 @@ def run_project_lvs(config: Path, lvs_root: Path, work_root: Path, log_root: Pat
         print(preflight.stderr, end='', file=sys.stderr)
     if preflight.returncode:
         return preflight.returncode
-    result = subprocess.run([str(lvs_root / 'run_full_lvs'), str(config.resolve())], env=env)
+    netlist = project_layout_netlist(config, work_root)
+    missing_netlist = not netlist.is_file() or netlist.stat().st_size == 0
+    if missing_netlist:
+        (work_root / 'layout.cells').unlink(missing_ok=True)
+        print(f'Project extraction missing or empty: {netlist}; rerunning full extraction', flush=True)
+        extraction = subprocess.run([str(lvs_root / 'run_extract'), str(config.resolve())],
+                                    env={**env, 'EXT_DIR': str((work_root / 'ext').resolve()),
+                                         'CIFIN_STYLE': '', 'EXTRACT_STYLE': ''})
+        if extraction.returncode:
+            return extraction.returncode
+        if not netlist.is_file() or netlist.stat().st_size == 0:
+            raise ConfigError(f'project extraction did not produce a nonempty netlist: {netlist}')
+    argv = [str(lvs_root / 'run_full_lvs')]
+    if missing_netlist:
+        argv.append('--noextract')
+    result = subprocess.run([*argv, str(config.resolve())], env=env)
     # Always collect extraction diagnostics after a completed LVS invocation,
     # including when comparison failed. Do not rewrite the extracted netlist.
     check = subprocess.run([str(lvs_root / 'check_extraction'), str((work_root / 'ext').resolve())], env=env)
