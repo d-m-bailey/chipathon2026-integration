@@ -1093,7 +1093,8 @@ to revalidate existing data without another prepare or download. Prior state
 is archived under `config-before-N`; normal staging review and audit still
 apply. Removed projects' stored files are retained. Then run build normally.
 
-Deleting a project's `checks/projects/<team>/lvs` directory, or its
-`work/ext/<TOP_LAYOUT>.layout.spice`, makes the next stage rerun that project's
-extraction and LVS. Empty extracted netlists also trigger a rerun. Other
-projects' cached checks remain eligible for reuse.
+If a project's `checks/projects/<team>/lvs` directory exists, deleting or
+emptying its `work/ext/<TOP_LAYOUT>.layout.spice` makes the next stage rerun
+that project's extraction and LVS. If the entire LVS directory is absent,
+unchanged staged inputs can reuse the previous cached result. Changed inputs
+still rerun LVS. Other projects' caches remain eligible for reuse.

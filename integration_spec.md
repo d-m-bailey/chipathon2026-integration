@@ -3726,10 +3726,13 @@ reject use without an existing prepared candidate set. Changed configurations
 without this explicit flag continue to fail the configuration identity guard.
 
 
-Project LVS cache reuse additionally requires the configured output's
-`work/ext/<TOP_LAYOUT>.layout.spice` to exist and be nonempty. Missing/empty
-netlists, including a deleted project LVS output directory, invalidate both
-run-local and shared LVS cache reuse for that project. Leave other projects
+When the configured project LVS output directory exists, cache reuse
+additionally requires `work/ext/<TOP_LAYOUT>.layout.spice` to exist and be
+nonempty. Missing/empty netlists within that directory invalidate both run-local
+and shared LVS cache reuse for that project. If the entire LVS output directory
+is absent, skip this artifact check and reuse results when the normal staged
+input fingerprint matches. An absent directory never overrides changed inputs
+or an explicit force-check request. Leave other projects
 and valid DRC/audit caches eligible for reuse. Track extracted netlists among
 LVS artifacts. For standalone project LVS, after successful environment
 preflight, missing/empty layout SPICE requires deleting stale `layout.cells`,

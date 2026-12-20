@@ -2419,7 +2419,7 @@ def test_accept_project_removal_without_prepare_or_download(tmp_path):
 
 
 @pytest.mark.parametrize('remove', ['netlist', 'directory', 'empty'])
-def test_missing_project_layout_netlist_invalidates_only_its_lvs_cache(tmp_path, monkeypatch, remove):
+def test_project_lvs_cache_checks_netlist_only_in_existing_output_directory(tmp_path, monkeypatch, remove):
     import shutil
     from chipathon2026_integration import workflow
     from chipathon2026_integration.staging_checks import validate_projects
@@ -2457,7 +2457,16 @@ def test_missing_project_layout_netlist_invalidates_only_its_lvs_cache(tmp_path,
     else:
         path.unlink()
     validate_projects(config, staging, tmp_path, state, {}, report)
-    assert calls[count:] == [('B09', 'project_lvs')]
+    if remove == 'directory':
+        assert calls[count:] == []
+        assert not path.exists()
+        assert state['project_checks']['B09']['lvs_reused']
+        # An absent output directory must not hide an actual input change.
+        (staging / 'B09/core.spice').write_text('changed source')
+        validate_projects(config, staging, tmp_path, state, {}, report)
+        assert [call for call in calls[count:] if call[1] == 'project_lvs'] == [('B09', 'project_lvs')]
+    else:
+        assert calls[count:] == [('B09', 'project_lvs')]
     assert path.read_text() == 'extracted layout'
     assert not state['project_checks']['B09'].get('lvs_reused')
     assert state['project_checks']['A01']['lvs_reused']

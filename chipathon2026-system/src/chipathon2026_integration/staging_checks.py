@@ -345,10 +345,11 @@ def validate_projects(config, staging, run, state, values, report):
                 try:
                     path = project_layout_netlist(lvs_file, output / 'work')
                     expected_lvs_netlists.append(path)
-                    if not path.is_file() or path.stat().st_size == 0:
+                    if output.is_dir() and (not path.is_file() or path.stat().st_size == 0):
                         lvs_outputs_available = False
                 except (OSError, ValueError, IntegrationError):
-                    lvs_outputs_available = False
+                    if output.is_dir():
+                        lvs_outputs_available = False
         fingerprints = {}
         project_files = snapshot(staging / team)
         gds_sha256 = None
