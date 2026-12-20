@@ -1295,3 +1295,19 @@ def test_revision_fetch_retries_transport_errors_and_preserves_stderr(monkeypatc
         assert 'owner/repo@main' in str(error.value)
         assert len(calls) == (1 if failure == 'permanent' else 3)
         assert sleeps == ([] if failure == 'permanent' else [1, 2])
+
+
+@pytest.mark.parametrize('parameters', ['r_width=2e-6 r_length=29.2e-6', 'W=2e-6 L=29.2e-6'])
+def test_ppolyf_u_1k_resistors_use_subcircuit_prefix_and_keep_bulk(tmp_path, parameters):
+    from chipathon2026_integration.fullchip_lvs import _prepare_lvs_source
+    source = tmp_path / 'source.spice'
+    destination = tmp_path / 'sources/source.spice'
+    original = f'.subckt core net8 Gbias_20u_p GND\nR6 net8 Gbias_20u_p GND ppolyf_u_1k {parameters}\n.ends core\n'
+    source.write_text(original)
+    prepared, transformation = _prepare_lvs_source(source, destination)
+    expected = '.subckt core net8 Gbias_20u_p GND\nXR6 net8 Gbias_20u_p GND ppolyf_u_1k r_width=2e-6 r_length=29.2e-6\n.ends core\n'
+    assert prepared == destination and prepared.read_text() == expected
+    assert source.read_text() == original
+    assert transformation['updates']['ppolyf_u']['instances_changed'] == 1
+    assert _normalize_legacy_lvs_devices(expected)[0] == expected
+    assert _normalize_legacy_lvs_devices('R1 a b GND ppolyf_u_1k_other W=2u L=3u\n')[0] == 'R1 a b GND ppolyf_u_1k_other W=2u L=3u\n'

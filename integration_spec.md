@@ -3701,3 +3701,26 @@ Do not retry recognized missing repository/ref or authentication/permission
 failures. Preserve Git stderr (stdout fallback), repository/ref context, exit
 status and attempt count in final errors; warnings report transient attempts.
 Continue to resolve revisions from fetched Git metadata without an API fallback.
+
+
+The resistor source normalization also accepts model `ppolyf_u_1k`, ignoring
+case, alongside `ppolyf_u`. Prefix R-instance names with X, retain the model
+and all three terminals unchanged, and convert legacy W/L parameter keys to
+r_width/r_length. Already normalized parameter keys/values remain unchanged.
+Apply through the existing generated-source copying and LVS config rewriting
+flow; preserve originals and make repeated conversion idempotent.
+
+
+### Accepting configuration changes without new downloads
+
+`stage --accept-config-change` explicitly accepts changed chip/workflow
+configuration in an already prepared run using existing download and staging
+data. Never invoke download or prepare in this mode. Archive prior run state
+and selection under `config-before-N`, record old/new configuration hashes,
+invalidate staged command results, and require normal staging review and
+validation under the new chip YAML scope before build. Dropped projects are
+excluded from current guards, DEF generation, audits, and integration, but
+their stored files are retained. Preserve project/chip check caches whose
+normal fingerprints remain valid. Reject this flag on prepare/build and
+reject use without an existing prepared candidate set. Changed configurations
+without this explicit flag continue to fail the configuration identity guard.

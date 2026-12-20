@@ -703,6 +703,8 @@ def refresh_preparation(run, state):
 
 
 def execute(args) -> None:
+    if args.accept_config_change and args.action != 'stage':
+        raise ValueError('--accept-config-change is only supported for stage')
     if args.force_prepare and args.action != 'prepare':
         raise ValueError('--force is only supported for prepare')
     config_path = args.config.resolve()
@@ -784,7 +786,27 @@ def execute(args) -> None:
         identity = hashlib.sha256(config_path.read_bytes() + json.dumps(referenced_hashes, sort_keys=True).encode()
                                   + json.dumps(config['commands'], sort_keys=True).encode()).hexdigest()
         if state.get('config_hash', identity) != identity:
-            raise ValueError('Workflow configuration changed; rerun prepare --force or start a new run')
+            if not args.accept_config_change:
+                raise ValueError('Workflow configuration changed; use stage --accept-config-change '
+                                 'to revalidate existing data, or prepare --force to download again')
+            if 'candidates' not in state:
+                raise ValueError('Run prepare before accepting configuration changes')
+            index = 1
+            while (run / f'config-before-{index}').exists():
+                index += 1
+            archive = run / f'config-before-{index}'
+            archive.mkdir()
+            shutil.copy2(state_path, archive / 'state.json')
+            if (run / 'selection.json').is_file():
+                shutil.copy2(run / 'selection.json', archive / 'selection.json')
+            invalidate_staging_results(run, state)
+            state.setdefault('config_changes', []).append({
+                'previous': state.get('config_hash'), 'current': identity, 'archive': str(archive)})
+            state['config_hash'] = identity
+            state.pop('staged_hashes', None)
+            save(state_path, state)
+            print('Accepted configuration changes using existing data; '
+                  f'previous run state: {archive}. Staging validation will run again.')
         if (args.action == 'prepare' and not args.force_prepare and
                 ('candidates' in state or state.get('steps'))):
             state = refresh_preparation(run, state)
@@ -1128,6 +1150,8 @@ def main(argv=None) -> int:
     parser.add_argument('--progress', choices=['auto', 'tty', 'plain'], help='staging/build progress rendering (default: auto)')
     parser.add_argument('--force', dest='force_prepare', action='store_true',
                         help='refresh prepare in this run, archiving prior records and resetting review')
+    parser.add_argument('--accept-config-change', action='store_true',
+                        help='stage existing data with changed chip/workflow configuration, without downloads')
     parser.add_argument('--force-checks', action='store_true', help='rerun cached staging audits and DRC')
     parser.add_argument('--jobs', type=int, help='parallel build tasks (default: workflow jobs, or 4)')
     parser.add_argument('--interactive', action='store_true', help='review project choices even when a selection file is populated')

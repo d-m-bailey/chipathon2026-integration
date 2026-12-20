@@ -2387,3 +2387,31 @@ Path(a.o).write_text('Team,errors\\nA01,\\nB02,\\n')
     assert 'A01 [auditing] elapsed time' in output
     assert 'B02 [auditing] elapsed time' in output
     assert 'A01 audit details' in output
+
+
+def test_accept_project_removal_without_prepare_or_download(tmp_path):
+    run, invoke = setup(tmp_path)
+    chip_path = tmp_path / 'chip.yaml'
+    chip = yaml.safe_load(chip_path.read_text())
+    chip['projects'].append(dict(team='B02', variant='A', quadrant='SE'))
+    chip_path.write_text(yaml.safe_dump(chip))
+    (tmp_path / 'data/B02').mkdir()
+    (tmp_path / 'data/B02/info.yaml').write_text('B02 staged version')
+    assert invoke('prepare') == 0
+    (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml', 'B02/info.yaml']}))
+    assert invoke('stage') == 0
+    previous = (run / 'state.json').read_bytes()
+    chip['projects'].pop()
+    chip_path.write_text(yaml.safe_dump(chip))
+    assert invoke('stage') == 1
+    config = tmp_path / 'workflow.yaml'
+    assert main(['build', '--config', str(config), '--run', str(run), '--accept-config-change']) == 1
+    assert main(['stage', '--config', str(config), '--run', str(run), '--accept-config-change']) == 0
+    assert (run / 'config-before-1/state.json').read_bytes() == previous
+    state = json.loads((run / 'state.json').read_text())
+    assert len(state['config_changes']) == 1
+    assert all(not name.startswith('B02/') for name in state['candidates'])
+    assert all(not name.startswith('B02/') for name in state['staged_hashes'])
+    assert (tmp_path / 'integration-data/B02/info.yaml').read_text() == 'B02 staged version'
+    assert (tmp_path / 'order').read_text().splitlines().count('download') == 1
+    assert invoke('build') == 0

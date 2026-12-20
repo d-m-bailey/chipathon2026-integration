@@ -1086,3 +1086,9 @@ running audits and elapsed time. Per-project output is captured separately
 and combined in download-report order into the existing audit log; CSV order
 and summaries are unchanged. Progress updates are excluded from the log.
 For a direct audit, use `chipathon-audit ... --jobs N`.
+
+After changing chip YAMLs (for example, dropping a project), use
+`chipathon-workflow stage --config workflow.yaml --run <run> --accept-config-change`
+to revalidate existing data without another prepare or download. Prior state
+is archived under `config-before-N`; normal staging review and audit still
+apply. Removed projects' stored files are retained. Then run build normally.

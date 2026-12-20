@@ -1097,7 +1097,7 @@ def _normalize_legacy_lvs_devices(text: str) -> tuple[str, dict[str, Any]]:
     mosfet_changes = 0
     mosfet_subckts: list[str] = []
     resistor = re.compile(
-        r"^(\s*)(R\S*)\s+(\S+)\s+(\S+)\s+(\S+)\s+(ppolyf_u)(?:\s+(.+?))?(\s*)$",
+        r"^(\s*)(R\S*)\s+(\S+)\s+(\S+)\s+(\S+)\s+(ppolyf_u(?:_1k)?)(?:\s+(.+?))?(\s*)$",
         re.IGNORECASE,
     )
     capacitor = re.compile(
