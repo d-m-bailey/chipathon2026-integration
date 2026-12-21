@@ -1092,8 +1092,8 @@ def _normalize_legacy_lvs_devices(text: str) -> tuple[str, dict[str, Any]]:
     capacitor_subckts: list[str] = []
     mim_capacitor_changes = 0
     mim_capacitor_subckts: list[str] = []
-    legacy_mim_changes = 0
-    legacy_mim_subckts: list[str] = []
+    legacy_mim_updates = {model: {'instances_changed': 0, 'subcircuits_updated': []}
+                          for model in ('mim_1p0fF', 'mim_2p0fF')}
     mosfet_changes = 0
     mosfet_subckts: list[str] = []
     resistor = re.compile(
@@ -1109,7 +1109,7 @@ def _normalize_legacy_lvs_devices(text: str) -> tuple[str, dict[str, Any]]:
         re.IGNORECASE,
     )
     legacy_mim = re.compile(
-        r"^(\s*)(C\S*)\s+(\S+)\s+(\S+)\s+\$\[mim_1p0fF\](?:\s+(.+?))?(\s*)$",
+        r"^(\s*)(C\S*)\s+(\S+)\s+(\S+)\s+\$\[mim_[12]p0fF\](?:\s+(.+?))?(\s*)$",
         re.IGNORECASE,
     )
     dimension = re.compile(
@@ -1181,6 +1181,7 @@ def _normalize_legacy_lvs_devices(text: str) -> tuple[str, dict[str, Any]]:
                 mim_capacitor_subckts.append(subckt_name)
         match = legacy_mim.match(body)
         if match:
+            model = 'mim_2p0fF' if re.search(r'\$\[mim_2p0ff\]', body, re.I) else 'mim_1p0fF'
             parameters = (match.group(5) or "").rstrip().removesuffix('`').rstrip()
             dimensions = dimension.findall(parameters)
             converted = [f"{target}={value}" for key, target in
@@ -1192,10 +1193,10 @@ def _normalize_legacy_lvs_devices(text: str) -> tuple[str, dict[str, Any]]:
             parameter_text = " " + " ".join(converted) if converted else ""
             body = (f"{match.group(1)}X{match.group(2)} {match.group(3)} "
                     f"{match.group(4)} cap_mim_2f0_m4m5_noshield{parameter_text}{match.group(6)}")
-            legacy_mim_changes += 1
+            legacy_mim_updates[model]['instances_changed'] += 1
             subckt_name = target_name or "<top-level>"
-            if subckt_name not in legacy_mim_subckts:
-                legacy_mim_subckts.append(subckt_name)
+            if subckt_name not in legacy_mim_updates[model]['subcircuits_updated']:
+                legacy_mim_updates[model]['subcircuits_updated'].append(subckt_name)
         match = mosfet.match(body)
         if match:
             body = f"{match.group(1)}X{match.group(2)}{match.group(3)}"
@@ -1219,10 +1220,7 @@ def _normalize_legacy_lvs_devices(text: str) -> tuple[str, dict[str, Any]]:
             "instances_changed": mim_capacitor_changes,
             "subcircuits_updated": mim_capacitor_subckts,
         },
-        "mim_1p0fF": {
-            "instances_changed": legacy_mim_changes,
-            "subcircuits_updated": legacy_mim_subckts,
-        },
+        **legacy_mim_updates,
         "mosfet_instances": {
             "instances_changed": mosfet_changes,
             "subcircuits_updated": mosfet_subckts,
@@ -1277,11 +1275,10 @@ def _prepare_lvs_source(
             f"in {source} -> {destination}",
             flush=True,
         )
-    for subckt in updates["mim_1p0fF"]["subcircuits_updated"]:
-        print(
-            f"[LVS] updated mim_1p0fF instances in subcircuit {subckt} "
-            f"in {source} -> {destination}", flush=True,
-        )
+    for model in ('mim_1p0fF', 'mim_2p0fF'):
+        for subckt in updates[model]['subcircuits_updated']:
+            print(f"[LVS] updated {model} instances in subcircuit {subckt} "
+                  f"in {source} -> {destination}", flush=True)
     for subckt in updates["mosfet_instances"]["subcircuits_updated"]:
         print(
             f"[LVS] updated M-prefixed instances in subcircuit {subckt} in "

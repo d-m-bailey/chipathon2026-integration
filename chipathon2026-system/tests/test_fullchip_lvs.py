@@ -1161,20 +1161,22 @@ def test_resistor_conversion_preserves_third_terminal_spelling():
 
 
 @pytest.mark.parametrize('suffix', ['', '`'])
-def test_legacy_mim_model_tag_conversion(suffix):
-    source = f'CSTO01 VSS VOUT $[mim_1p0fF] l=26.73u w=26.73u{suffix}\n'
+@pytest.mark.parametrize('model', ['mim_1p0fF', 'mim_2p0fF'])
+def test_legacy_mim_model_tag_conversion(suffix, model):
+    source = f'CSTO01 VSS VOUT $[{model}] l=26.73u w=26.73u{suffix}\n'
     expected = 'XCSTO01 VSS VOUT cap_mim_2f0_m4m5_noshield c_width=26.73u c_length=26.73u\n'
     normalized, updates = _normalize_legacy_lvs_devices(source)
     assert normalized == expected
-    assert updates['mim_1p0fF'] == {'instances_changed': 1, 'subcircuits_updated': ['<top-level>']}
+    assert updates[model] == {'instances_changed': 1, 'subcircuits_updated': ['<top-level>']}
     assert _normalize_legacy_lvs_devices(normalized)[0] == expected
 
 
-def test_legacy_mim_conversion_preserves_nodes_other_parameters_and_original(tmp_path, capsys):
+@pytest.mark.parametrize('model', ['mim_1p0fF', 'mim_2p0fF'])
+def test_legacy_mim_conversion_preserves_nodes_other_parameters_and_original(tmp_path, capsys, model):
     from chipathon2026_integration.fullchip_lvs import _prepare_lvs_source
     source = tmp_path / 'original.spice'
     original = ('.subckt cap VSS out\n'
-                'c1 vss out $[MIM_1P0FF] L={length * 2} W=3u m=4\n'
+                f'c1 vss out $[{model.upper()}] L={{length * 2}} W=3u m=4\n'
                 '* C2 a b $[mim_1p0fF] l=1u w=2u\n'
                 'C3 a b $[other_model] l=1u w=2u\n.ends cap\n')
     source.write_text(original)
@@ -1186,8 +1188,8 @@ def test_legacy_mim_conversion_preserves_nodes_other_parameters_and_original(tmp
     assert 'Xc1 vss out cap_mim_2f0_m4m5_noshield c_width=3u c_length={length * 2} m=4' in text
     assert '* C2 a b $[mim_1p0fF] l=1u w=2u' in text
     assert 'C3 a b $[other_model] l=1u w=2u' in text
-    assert changes['updates']['mim_1p0fF']['subcircuits_updated'] == ['cap']
-    assert 'updated mim_1p0fF instances' in capsys.readouterr().out
+    assert changes['updates'][model]['subcircuits_updated'] == ['cap']
+    assert f'updated {model} instances' in capsys.readouterr().out
 
 
 @pytest.mark.parametrize('external', [False, True])

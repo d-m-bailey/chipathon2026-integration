@@ -3480,13 +3480,13 @@ option, emitting a notice for nonzero values. Existing GDS artwork is not change
 unless the generator is explicitly run to regenerate it.
 
 Also normalize legacy capacitor instances named with a leading C and model tag
-`$[mim_1p0fF]` (case-insensitive). Prefix the instance name with X, replace the
+`$[mim_1p0fF]` or `$[mim_2p0fF]` (case-insensitive). Prefix the instance name with X, replace the
 model tag with `cap_mim_2f0_m4m5_noshield`, and map w/l parameters to
 c_width/c_length, emitting width before length. Preserve terminal names/case,
 parameter values/expressions and other parameters. Remove an optional stray
 terminal backtick from this legacy syntax. Apply across subcircuits, leave
 comments and unrelated models unchanged, and avoid reconverting X instances.
-Record conversion counts/subcircuits and report progress for mim_1p0fF alongside
+Record conversion counts/subcircuits and report progress separately for mim_1p0fF and mim_2p0fF alongside
 existing legacy conversions. As with those conversions, modify generated source
 copies only and make the derived LVS configurations reference them.
 
