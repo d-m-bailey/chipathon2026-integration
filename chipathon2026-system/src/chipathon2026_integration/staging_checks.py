@@ -460,6 +460,13 @@ def validate_projects(config, staging, run, state, values, report):
                 if drc_cache.get('error'):
                     result['drc_error'] = drc_cache['error']
                 return drc_cache['result'] == 'pass'
+            if phase == 'lvs' and gds_sha256 is not None:
+                extracted_gds = lvs_cache.get('gds_sha256', previous.get('drc_cache', {}).get('gds_sha256'))
+                if extracted_gds != gds_sha256:
+                    for path in expected_lvs_netlists:
+                        # Never reuse extraction/hierarchy built from a different layout.
+                        path.unlink(missing_ok=True)
+                        (path.parent.parent / 'layout.cells').unlink(missing_ok=True)
             artifact_paths = ([directory / 'audit.csv'] if phase == 'audit' else
                               expected_lvs_netlists if phase == 'lvs' else [])
             if phase == 'drc':
@@ -577,6 +584,7 @@ def validate_projects(config, staging, run, state, values, report):
                     for key, entry in state['steps'].items()
                     if key.startswith(f'project_lvs-{local["chip"]}-{team}-') and Path(entry.get('log', '')).is_file()}}
             result['lvs_cache'] = {'fingerprint': fingerprints['lvs'], 'result': result['lvs'],
+                                   'gds_sha256': gds_sha256,
                                    'error': result.get('lvs_error'), 'artifacts': result['artifacts'].get('lvs', {}),
                                    'source_run': lvs_cache.get('source_run', str(run)) if reuse_lvs else str(run)}
             lvs_shared.parent.mkdir(parents=True, exist_ok=True)

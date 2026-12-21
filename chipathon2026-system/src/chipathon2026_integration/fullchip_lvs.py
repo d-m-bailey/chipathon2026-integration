@@ -1772,6 +1772,14 @@ def run_project_lvs(config: Path, lvs_root: Path, work_root: Path, log_root: Pat
     if preflight.returncode:
         return preflight.returncode
     netlist = project_layout_netlist(config, work_root)
+    config_data = load_lvs_config(config)
+    if config_data.get('LAYOUT_FILE') and netlist.is_file():
+        layout = _runtime_layout_path(config_data, env)
+        if layout.is_file() and layout.stat().st_mtime_ns > netlist.stat().st_mtime_ns:
+            netlist.unlink()
+            print(f'Layout is newer than project extraction: {layout}; invalidated {netlist}', flush=True)
+    # Native hierarchy checks must inspect the current layout on every actual invocation.
+    (work_root / 'layout.cells').unlink(missing_ok=True)
     missing_netlist = not netlist.is_file() or netlist.stat().st_size == 0
     if missing_netlist:
         (work_root / 'layout.cells').unlink(missing_ok=True)

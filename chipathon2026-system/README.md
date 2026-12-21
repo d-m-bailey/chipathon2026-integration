@@ -1098,3 +1098,8 @@ emptying its `work/ext/<TOP_LAYOUT>.layout.spice` makes the next stage rerun
 that project's extraction and LVS. If the entire LVS directory is absent,
 unchanged staged inputs can reuse the previous cached result. Changed inputs
 still rerun LVS. Other projects' caches remain eligible for reuse.
+
+Project layout changes invalidate both the extracted layout SPICE and
+`layout.cells` before LVS, forcing fresh hierarchy discovery and extraction.
+Source-only updates do not invalidate extraction for a known unchanged layout.
+Direct project LVS also treats extraction older than its GDS as stale.

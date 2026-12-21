@@ -3741,3 +3741,14 @@ invoking `run_extract`, verifying a nonempty layout SPICE was produced, then
 before comparison and retains its nonzero exit status. Preserve the existing
 native project flow when the extracted netlist already exists; do not repair
 project netlists.
+
+
+On an actual project LVS invocation, remove stale `layout.cells` before
+hierarchy checking/extraction. Stage records the GDS fingerprint used for each
+LVS result; a changed (or unknown) extracted-layout fingerprint invalidates the
+local layout SPICE and hierarchy list before invoking LVS. Source-only changes
+with a known unchanged layout do not invalidate layout SPICE for this reason.
+For direct project LVS calls, a GDS newer than the extracted SPICE also
+invalidates that SPICE. Missing SPICE then forces extraction and comparison
+through the existing project extraction flow. Unchanged cached LVS results
+remain reusable under the established output-directory rules.

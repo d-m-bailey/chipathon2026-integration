@@ -1316,7 +1316,8 @@ def test_ppolyf_u_1k_resistors_use_subcircuit_prefix_and_keep_bulk(tmp_path, par
 
 
 @pytest.mark.parametrize('extraction_status', [0, 7])
-def test_missing_project_netlist_forces_extraction_before_lvs(tmp_path, monkeypatch, extraction_status):
+@pytest.mark.parametrize('stale_netlist', [False, True])
+def test_missing_project_netlist_forces_extraction_before_lvs(tmp_path, monkeypatch, extraction_status, stale_netlist):
     from types import SimpleNamespace
     from chipathon2026_integration import fullchip_lvs as module
     config = tmp_path / 'project.json'
@@ -1324,6 +1325,14 @@ def test_missing_project_netlist_forces_extraction_before_lvs(tmp_path, monkeypa
     work = tmp_path / 'work'
     work.mkdir()
     (work / 'layout.cells').write_text('stale hierarchy')
+    if stale_netlist:
+        layout = tmp_path / 'project.gds'
+        layout.write_bytes(b'new layout')
+        config.write_text(json.dumps({'TOP_LAYOUT': 'project', 'LAYOUT_FILE': str(layout)}))
+        netlist = work / 'ext/project.layout.spice'
+        netlist.parent.mkdir()
+        netlist.write_text('old extraction')
+        os.utime(netlist, ns=(1, 1))
     calls = []
     def run(argv, **kwargs):
         name = Path(argv[0]).name
@@ -1331,7 +1340,7 @@ def test_missing_project_netlist_forces_extraction_before_lvs(tmp_path, monkeypa
         if name == 'run_extract' and not extraction_status:
             assert not (work / 'layout.cells').exists()
             netlist = work / 'ext/project.layout.spice'
-            netlist.parent.mkdir()
+            netlist.parent.mkdir(exist_ok=True)
             netlist.write_text('.subckt project a b\n.ends\n')
         return SimpleNamespace(returncode=extraction_status if name == 'run_extract' else 0, stdout='', stderr='')
     monkeypatch.setattr(module.subprocess, 'run', run)

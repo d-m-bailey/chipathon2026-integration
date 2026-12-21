@@ -2470,3 +2470,46 @@ def test_project_lvs_cache_checks_netlist_only_in_existing_output_directory(tmp_
     assert path.read_text() == 'extracted layout'
     assert not state['project_checks']['B09'].get('lvs_reused')
     assert state['project_checks']['A01']['lvs_reused']
+
+
+def test_changed_layout_invalidates_project_hierarchy_and_extraction(tmp_path, monkeypatch):
+    import hashlib
+    from chipathon2026_integration import workflow, staging_checks, lvs
+    project = tmp_path / 'staging/B09'
+    project.mkdir(parents=True)
+    source = project / 'core.spice'
+    source.write_text('source')
+    gds = project / 'core.gds'
+    gds.write_bytes(b'layout one')
+    modified = tmp_path / 'staged-project-configs/B09/lvs_config.json'
+    modified.parent.mkdir(parents=True)
+    modified.write_text(json.dumps({'TOP_LAYOUT': 'core'}))
+    monkeypatch.setattr(lvs, 'resolve_project_data', lambda *_: (project / 'info.yaml', modified, gds))
+    monkeypatch.setattr(staging_checks, 'layout_sha256', lambda path: hashlib.sha256(path.read_bytes()).hexdigest())
+    report = tmp_path / 'staging.report'
+    report.write_text(f'Data root: {project.parent}\nB09: staged\n  GDS saved: core.gds\n')
+    output = tmp_path / 'checks/projects/B09/lvs'
+    netlist = output / 'work/ext/core.layout.spice'
+    cells = output / 'work/layout.cells'
+    config = {'chips': [], '_jobs': 1, 'commands': {'staging_audit': [['audit']],
+        'project_drc': [['drc']], 'project_lvs': [['lvs', '--output', str(output)]]}}
+    seen = []
+    def commands(config, phase, *args):
+        if phase == 'project_lvs':
+            seen.append((netlist.exists(), cells.exists()))
+            netlist.parent.mkdir(parents=True, exist_ok=True)
+            netlist.write_text('fresh extraction')
+            cells.write_text('fresh hierarchy')
+    monkeypatch.setattr(workflow, 'commands', commands)
+    state = {'steps': {}}
+    def stage():
+        staging_checks.validate_projects(config, project.parent, tmp_path, state, {}, report)
+    stage()
+    stage()
+    assert seen == [(False, False)]
+    gds.write_bytes(b'layout two')
+    stage()
+    assert seen == [(False, False), (False, False)]
+    source.write_text('source update only')
+    stage()
+    assert seen[-1] == (True, True)  # Extraction isn't invalidated for a source-only change.
