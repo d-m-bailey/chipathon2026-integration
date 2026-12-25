@@ -2513,3 +2513,31 @@ def test_changed_layout_invalidates_project_hierarchy_and_extraction(tmp_path, m
     source.write_text('source update only')
     stage()
     assert seen[-1] == (True, True)  # Extraction isn't invalidated for a source-only change.
+
+
+def test_other_chip_prepare_does_not_invalidate_scoped_stage(tmp_path):
+    run, invoke = setup(tmp_path)
+    assert invoke('prepare') == 0
+    (run / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml']}))
+    assert invoke('stage') == 0
+    staged_before = (tmp_path / 'integration-data/A01/info.yaml').read_bytes()
+    (tmp_path / 'data/B02').mkdir()
+    (tmp_path / 'data/B02/info.yaml').write_text('other chip update')
+    chip = yaml.safe_load((tmp_path / 'chip.yaml').read_text())
+    chip['chip']['name'] = 'chip_b'
+    chip['projects'] = [dict(team='B02', variant='A', quadrant='NW')]
+    (tmp_path / 'chip_b.yaml').write_text(yaml.safe_dump(chip))
+    config = yaml.safe_load((tmp_path / 'workflow.yaml').read_text())
+    config['chips'] = [dict(config='chip_b.yaml')]
+    other_config = tmp_path / 'workflow_b.yaml'
+    other_config.write_text(yaml.safe_dump(config))
+    assert main(['prepare', '--config', str(other_config), '--run', str(tmp_path / 'run_b')]) == 0
+    # Shared operational files and unrelated trees must never enter A01's scan.
+    (tmp_path / 'data/audit.csv').write_text('audit from the other run')
+    (tmp_path / 'data/B02/local-link').symlink_to(tmp_path / 'unrelated-target')
+    assert invoke('stage') == 0
+    assert invoke('build') == 0
+    assert (tmp_path / 'integration-data/A01/info.yaml').read_bytes() == staged_before
+    state = json.loads((run / 'state.json').read_text())
+    assert set(state['candidates']) == {'A01/info.yaml'}
+    assert set(state['staged_hashes']) == {'A01/info.yaml'}

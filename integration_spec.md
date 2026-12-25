@@ -3752,3 +3752,12 @@ For direct project LVS calls, a GDS newer than the extracted SPICE also
 invalidates that SPICE. Missing SPICE then forces extraction and comparison
 through the existing project extraction flow. Unchanged cached LVS results
 remain reusable under the established output-directory rules.
+
+
+Prepare candidate snapshots and stage download rechecks traverse only project
+trees referenced by that run's current chip YAMLs and their associated export
+documents. Do not traverse all shared downloads and filter afterward: unrelated
+trees, symlinks, and shared audit/report/history files must not interfere with
+a run's scoped content guards. Another chip's prepare must not invalidate
+unchanged project candidates or staged inputs in a disjoint run. These guards
+compare file contents, not shared download/audit timestamps.

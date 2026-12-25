@@ -861,7 +861,7 @@ def execute(args) -> None:
                 # Do not label another run's stale CSV as this invocation's output.
                 if audit_csv.is_file() and audit_csv.stat().st_mtime_ns != previous_audit:
                     shutil.copy2(audit_csv, run / 'audit.csv')
-            candidates, baseline = snapshot(data), staging_snapshot(staging, config)
+            candidates, baseline = staging_snapshot(data, config), staging_snapshot(staging, config)
             # Operational metadata/history are not participant staging inputs.
             unavailable = unavailable_projects(data)
             state['unavailable_projects'] = sorted(unavailable)
@@ -894,7 +894,7 @@ def execute(args) -> None:
             baseline = staging_snapshot(staging, config)
             unavailable = unavailable_projects(data)
             state['unavailable_projects'] = sorted(unavailable)
-            current = {name: digest for name, digest in snapshot(data).items()
+            current = {name: digest for name, digest in staging_snapshot(data, config).items()
                        if available_candidate(name, unavailable, referenced)}
             review_changed = current != state['candidates'] or baseline != state['baseline']
             state.update(candidates=current, baseline=baseline,
