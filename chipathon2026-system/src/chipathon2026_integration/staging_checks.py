@@ -127,9 +127,26 @@ def concurrent_checks(tasks, update):
     return results
 
 
+def project_result_sources(record):
+    """Format independent provenance for the results actually used in this run."""
+    sources = []
+    for phase in ('drc', 'lvs'):
+        if record.get(phase) not in ('pass', 'fail', 'error'):
+            continue
+        if phase == 'drc' and record.get('drc_outcome') == 'not_run':
+            continue
+        source = record.get(phase + '_cache', {}).get('source_run')
+        if source:
+            path = Path(source)
+            label = str(Path('runs') / path.name) if path.parent.name == 'runs' else str(path)
+            sources.append(f'{phase} {label}')
+    return (' ' + ', '.join(sources)) if sources else ''
+
+
 class Display:
     def __init__(self, teams, mode='auto', jobs=4, chips=None, active_statuses=None):
         self.rows = dict.fromkeys(teams)
+        self.final_details = {}
         self.chips = chips
         self.active_statuses = active_statuses or ('auditing', 'drc checking', 'lvs checking', 'drc & lvs checking')
         self.lock = threading.Lock()
@@ -226,7 +243,7 @@ class Display:
                     status = self.rows[team]
                     if status is not None:
                         indent = '  ' if chip is not None else ''
-                        sys.stdout.write(f'{prefix}{indent}{team} [{status}]' + ending)
+                        sys.stdout.write(f'{prefix}{indent}{team} [{status}]' + self.final_details.get(team, '') + ending)
             sys.stdout.flush()
 
 
@@ -590,6 +607,7 @@ def validate_projects(config, staging, run, state, values, report):
             lvs_shared.parent.mkdir(parents=True, exist_ok=True)
             save(lvs_shared, result['lvs_cache'])
         result['status'] = '; '.join(failures) if failures else 'passed'
+        display.final_details[team] = project_result_sources(result)
         persist()
         display.update(team, result['status'])
         # Audit passed: DRC/LVS outcomes remain visible but do not gate assembly.

@@ -3761,3 +3761,14 @@ trees, symlinks, and shared audit/report/history files must not interfere with
 a run's scoped content guards. Another chip's prepare must not invalidate
 unchanged project candidates or staged inputs in a disjoint run. These guards
 compare file contents, not shared download/audit timestamps.
+
+
+Final stage and build project result lines append separate DRC/LVS source-run
+directories from the result caches actually used, including failed results.
+For example: `  A38 [passed] drc runs/20261224-12, lvs runs/20261220-1`.
+Shorten paths whose immediate parent is `runs` to `runs/<run-name>`; preserve
+other directory paths. Fresh results name the current run and reused results
+retain their original source run independently for DRC and LVS. Do not attach
+old provenance to checks that were not run or whose results were not used.
+Legacy entries without source-run metadata omit the unavailable suffix.
+Active worker rows retain their existing status/elapsed-time format.

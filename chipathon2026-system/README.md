@@ -1103,3 +1103,12 @@ Project layout changes invalidate both the extracted layout SPICE and
 `layout.cells` before LVS, forcing fresh hierarchy discovery and extraction.
 Source-only updates do not invalidate extraction for a known unchanged layout.
 Direct project LVS also treats extraction older than its GDS as stale.
+
+Final stage/build project lines identify the source runs independently for DRC
+and LVS, for example:
+
+```text
+  A38 [passed] drc runs/20261224-12, lvs runs/20261220-1
+```
+
+Reused results retain their original run; new results show the current run.

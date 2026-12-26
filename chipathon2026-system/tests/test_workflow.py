@@ -1621,8 +1621,8 @@ def test_build_output_is_logged_and_summary_groups_chip_results(tmp_path, capsys
     assert 'chip [integrating]' in output and 'other [lvs checking]' in output
     summary = output.split('Build summary:')[1]
     assert summary.splitlines()[:5] == [
-        '', 'Chip chip: DRC pass; LVS pass', '  A01 [passed]',
-        'Chip other: DRC pass; LVS pass', '  A01 [passed]']
+        '', 'Chip chip: DRC pass; LVS pass', f'  A01 [passed] drc {run}, lvs {run}',
+        'Chip other: DRC pass; LVS pass', f'  A01 [passed] drc {run}, lvs {run}']
     for chip in ('chip', 'other'):
         for phase in ('integrate', 'top_drc', 'top_lvs'):
             log = (run / f'{phase}-{chip}--0.log').read_text()
@@ -2541,3 +2541,23 @@ def test_other_chip_prepare_does_not_invalidate_scoped_stage(tmp_path):
     state = json.loads((run / 'state.json').read_text())
     assert set(state['candidates']) == {'A01/info.yaml'}
     assert set(state['staged_hashes']) == {'A01/info.yaml'}
+
+
+def test_final_project_results_show_separate_drc_lvs_source_runs(capsys):
+    from chipathon2026_integration.staging_checks import Display, project_result_sources
+    from chipathon2026_integration.workflow import print_build_summary
+    record = {'status': 'lvs fail', 'drc': 'pass', 'lvs': 'fail',
+              'drc_cache': {'source_run': '/home/mitch/2026/runs/20261224-12'},
+              'lvs_cache': {'source_run': '/home/mitch/2026/runs/20261220-1'}}
+    expected = '  A38 [lvs fail] drc runs/20261224-12, lvs runs/20261220-1'
+    chips = [{'name': 'chip', 'projects': ['A38']}]
+    display = Display(['A38'], mode='plain', chips=chips)
+    display.update('A38', 'lvs fail')
+    display.final_details['A38'] = project_result_sources(record)
+    display.finish()
+    assert expected in capsys.readouterr().out
+    print_build_summary({'chips': chips, 'commands': {}},
+                        {'steps': {}, 'project_checks': {'A38': record}})
+    assert expected in capsys.readouterr().out
+    assert project_result_sources({'status': 'not checked'}) == ''
+    assert project_result_sources({**record, 'drc_outcome': 'not_run', 'lvs': None}) == ''

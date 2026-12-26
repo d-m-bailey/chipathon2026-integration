@@ -621,13 +621,15 @@ def inherited_chip_drc(chip, config, local, run, state):
 
 def print_build_summary(config, state):
     """Report top-level checks separately from staged project checks."""
+    from .staging_checks import project_result_sources
     print('Build summary:')
     for chip in config['chips']:
         print(f'Chip {chip["name"]}: DRC {chip_outcome(config, state, chip["name"], "top_drc")}; '
               f'LVS {chip_outcome(config, state, chip["name"], "top_lvs")}')
         for team in sorted(chip['projects']):
-            status = state.get('project_checks', {}).get(team, {}).get('status', 'not checked')
-            print(f'  {team} [{status}]')
+            record = state.get('project_checks', {}).get(team, {})
+            status = record.get('status', 'not checked')
+            print(f'  {team} [{status}]' + project_result_sources(record))
 
 
 def parallel_tasks(tasks, jobs):
