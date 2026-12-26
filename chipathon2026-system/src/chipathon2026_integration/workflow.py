@@ -692,6 +692,8 @@ def refresh_preparation(run, state):
         destination = archive / path.relative_to(run)
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(path, destination)
+    if (run / 'imported-prepare').is_dir():
+        shutil.copytree(run / 'imported-prepare', archive / 'imported-prepare')
     print(f'Previous preparation records: {archive}')
     # Keep check caches and historical review attempts; require stage to approve
     # the refreshed candidates before build can proceed.
@@ -705,6 +707,8 @@ def refresh_preparation(run, state):
 
 
 def execute(args) -> None:
+    if args.import_prepare is not None and args.action != 'prepare':
+        raise ValueError('--import-prepare is only supported for prepare')
     if args.accept_config_change and args.action != 'stage':
         raise ValueError('--accept-config-change is only supported for stage')
     if args.force_prepare and args.action != 'prepare':
@@ -783,6 +787,10 @@ def execute(args) -> None:
             shared_locks.enter_context(data_root_lock(data, run, args.action))
         state_path = run / 'state.json'
         state = json.loads(state_path.read_text()) if state_path.exists() else {'steps': {}}
+        imported_preparation = None
+        if args.import_prepare is not None:
+            from .shared_prepare import validate_import
+            imported_preparation = validate_import(args.import_prepare, run, data, config)
         if args.force_prepare and state_path.exists():
             state = refresh_preparation(run, state)
         identity = hashlib.sha256(config_path.read_bytes() + json.dumps(referenced_hashes, sort_keys=True).encode()
@@ -821,6 +829,10 @@ def execute(args) -> None:
             if key in state:
                 state[key] = scoped_staging_hashes(state[key], config)
         if args.action == 'prepare':
+            if imported_preparation is not None:
+                from .shared_prepare import import_preparation
+                import_preparation(imported_preparation, run, data, staging, config, state)
+                return
             manifest_path = data / 'download_manifest.json'
             report_path = data / 'download.report'
             for template in config['commands']['download']:
@@ -857,12 +869,14 @@ def execute(args) -> None:
                 for command in config['commands']['audit']]
             audit_csv = data / 'audit.csv'
             previous_audit = audit_csv.stat().st_mtime_ns if audit_csv.is_file() else None
+            audit_snapshot_written = False
             try:
                 commands(audit_config, 'audit', values, run, state)
             finally:
                 # Do not label another run's stale CSV as this invocation's output.
                 if audit_csv.is_file() and audit_csv.stat().st_mtime_ns != previous_audit:
                     shutil.copy2(audit_csv, run / 'audit.csv')
+                    audit_snapshot_written = True
             candidates, baseline = staging_snapshot(data, config), staging_snapshot(staging, config)
             # Operational metadata/history are not participant staging inputs.
             unavailable = unavailable_projects(data)
@@ -887,6 +901,8 @@ def execute(args) -> None:
                          repository_updates=updates)
             save(run / 'state.json', state)
             save(run / 'selection.json', {'files': []})
+            from .shared_prepare import record_preparation
+            record_preparation(run, data, downloaded, state, audit_available=audit_snapshot_written)
             print('Preparation complete. Run stage to review projects interactively.')
         elif args.action == 'stage':
             if 'candidates' not in state:
@@ -1152,6 +1168,8 @@ def main(argv=None) -> int:
     parser.add_argument('--progress', choices=['auto', 'tty', 'plain'], help='staging/build progress rendering (default: auto)')
     parser.add_argument('--force', dest='force_prepare', action='store_true',
                         help='refresh prepare in this run, archiving prior records and resetting review')
+    parser.add_argument('--import-prepare', type=Path, metavar='SOURCE_RUN',
+                        help='prepare from a completed shared run without downloads or global audits')
     parser.add_argument('--accept-config-change', action='store_true',
                         help='stage existing data with changed chip/workflow configuration, without downloads')
     parser.add_argument('--force-checks', action='store_true', help='rerun cached staging audits and DRC')

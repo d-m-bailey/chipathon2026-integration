@@ -3772,3 +3772,41 @@ retain their original source run independently for DRC and LVS. Do not attach
 old provenance to checks that were not run or whose results were not used.
 Legacy entries without source-run metadata omit the unavailable suffix.
 Active worker rows retain their existing status/elapsed-time format.
+
+
+### Shared preparation import
+
+A completed normal prepare writes an immutable `prepare.json` export snapshot
+and records its SHA-256 completion marker in run state. Capture the resolved
+download data root, successful downloaded project coverage from the manifest
+(fall back to the workflow's projects when no manifest exists), content hashes
+for those projects and associated exports, repository revisions/dates, audit
+step statuses, and hashes of current audit logs and any fresh run-local audit
+CSV. This export may cover more projects than the source workflow's own
+candidate guards; those guards remain scoped to its chip YAMLs. Stage/build
+must not rewrite the completed prepare export. A refresh/incomplete prepare
+invalidates its completion marker until a new snapshot is committed.
+
+`prepare --import-prepare <source-run>` initializes a destination workflow from
+that snapshot without download commands, global audits, or preparation-time
+source config generation/tool updates. Acquire normal destination run and
+shared data locks. Require distinct source/destination runs, a completed
+snapshot with a matching state completion marker, the same resolved data root,
+and successful source coverage for every destination project. Verify only
+destination-scoped current downloaded files against snapshot hashes, including
+additions/deletions, and reject changed or currently unavailable projects.
+Unrelated downloaded projects may have changed. Verify referenced source audit
+artifacts before accepting import. Reject incompatible imports before refreshing
+existing destination state. Source run files and project data remain untouched.
+
+Initialize destination candidates from its scoped snapshot, compute a fresh
+baseline against its own staging directory, derive changes, reset selection,
+and require normal stage review/validation before build. Never import source
+stage/build approvals or command completion records. Copy the source snapshot
+and audit artifacts under `imported-prepare`, exposing any copied audit CSV at
+`<destination-run>/audit.csv`, and record source run, snapshot hash and audit
+statuses as provenance. Audit failures in the completed source prepare remain
+advisory. Repeated imports use the normal prepare archival behavior, preserving
+previous imported artifacts under `prepare-before-N/imported-prepare`.
+Permit this option only with prepare. Older source runs without the completed
+export must run prepare once with the updated tools before they can be imported.

@@ -1112,3 +1112,21 @@ and LVS, for example:
 ```
 
 Reused results retain their original run; new results show the current run.
+
+To prepare shared downloads once and initialize separate chip runs:
+
+```sh
+chipathon-workflow prepare --config all-chips.yaml --run runs/shared
+chipathon-workflow prepare --config chip-01.yaml --run runs/chip-01 --import-prepare runs/shared
+chipathon-workflow stage --config chip-01.yaml --run runs/chip-01
+chipathon-workflow build --config chip-01.yaml --run runs/chip-01
+```
+
+Repeat the import/stage/build commands for each chip with a separate run
+directory and the same download data root. Import runs no download or global
+audit commands. It verifies the chip's current files against the shared
+`prepare.json`, initializes its candidates, and saves audit provenance under
+`imported-prepare`. Other projects may have changed without invalidating the
+import. Relevant changes or missing project coverage require refreshing the
+shared prepare. Stage still reviews files and validates the chip's projects.
+Older runs need one prepare with the updated tools to create the snapshot.

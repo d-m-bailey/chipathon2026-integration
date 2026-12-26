@@ -2561,3 +2561,121 @@ def test_final_project_results_show_separate_drc_lvs_source_runs(capsys):
     assert expected in capsys.readouterr().out
     assert project_result_sources({'status': 'not checked'}) == ''
     assert project_result_sources({**record, 'drc_outcome': 'not_run', 'lvs': None}) == ''
+
+
+def test_shared_prepare_import_initializes_subset_without_download_or_audit(tmp_path):
+    source_run, invoke = setup(tmp_path)
+    config_path = tmp_path / 'workflow.yaml'
+    config = yaml.safe_load(config_path.read_text())
+    (tmp_path / 'data/B02').mkdir()
+    (tmp_path / 'data/B02/info.yaml').write_text('other project')
+    chip_path = tmp_path / 'chip.yaml'
+    chip = yaml.safe_load(chip_path.read_text())
+    chip['projects'].append(dict(team='B02', variant='A', quadrant='SE'))
+    chip_path.write_text(yaml.safe_dump(chip))
+    config['commands']['audit'] = [[sys.executable, '-c',
+        'from pathlib import Path; Path("data/audit.csv").write_text("Team,errors\\nA01,\\nB02,\\n"); print("global audit")']]
+    config_path.write_text(yaml.safe_dump(config))
+    assert invoke('prepare') == 0
+    source_state = (source_run / 'state.json').read_bytes()
+    source_record = (source_run / 'prepare.json').read_bytes()
+    # Subset imports may use a different chip/workflow configuration.
+    chip['projects'].pop()
+    chip_path = tmp_path / 'subset.yaml'
+    chip_path.write_text(yaml.safe_dump(chip))
+    config['chips'] = [dict(config='subset.yaml')]
+    subset = tmp_path / 'subset-workflow.yaml'
+    subset.write_text(yaml.safe_dump(config))
+    target = tmp_path / 'run_subset'
+    order = (tmp_path / 'order').read_bytes()
+    (tmp_path / 'data/B02/info.yaml').write_text('unrelated update after shared prepare')
+    args = ['prepare', '--config', str(subset), '--run', str(target), '--import-prepare', str(source_run)]
+    assert main(args) == 0
+    assert (tmp_path / 'order').read_bytes() == order
+    assert (source_run / 'state.json').read_bytes() == source_state
+    assert (source_run / 'prepare.json').read_bytes() == source_record
+    state = json.loads((target / 'state.json').read_text())
+    assert set(state['candidates']) == {'A01/info.yaml'}
+    assert state['steps'] == {}
+    assert state['imported_prepare']['source_run'] == str(source_run)
+    assert (target / 'audit.csv').read_bytes() == (source_run / 'audit.csv').read_bytes()
+    assert (target / 'imported-prepare/audit---0.log').read_text() == 'global audit\n'
+    assert (target / 'imported-prepare/prepare.json').read_bytes() == source_record
+    assert not (tmp_path / 'integration-data').exists()
+    (target / 'selection.json').write_text(json.dumps({'files': ['A01/info.yaml']}))
+    assert main(['stage', '--config', str(subset), '--run', str(target)]) == 0
+    assert (tmp_path / 'order').read_text().splitlines().count('download') == 1
+    assert (source_run / 'prepare.json').read_bytes() == source_record
+    assert main(args) == 0
+    assert (target / 'prepare-before-1/imported-prepare/prepare.json').is_file()
+    before_failed_import = (target / 'state.json').read_bytes()
+    (tmp_path / 'data/A01/info.yaml').write_text('new relevant download')
+    assert main(args) == 1
+    assert (target / 'state.json').read_bytes() == before_failed_import
+    assert not (target / 'prepare-before-2').exists()
+
+
+@pytest.mark.parametrize('problem', ['changed', 'missing', 'added', 'wrong_root', 'uncovered', 'incomplete', 'audit_artifact'])
+def test_shared_prepare_import_rejects_stale_or_incompatible_snapshot(tmp_path, problem):
+    source_run, invoke = setup(tmp_path)
+    assert invoke('prepare') == 0
+    config = tmp_path / 'workflow.yaml'
+    target = tmp_path / 'target'
+    if problem == 'changed':
+        (tmp_path / 'data/A01/info.yaml').write_text('changed since prepare')
+    elif problem == 'missing':
+        (tmp_path / 'data/A01/info.yaml').unlink()
+    elif problem == 'added':
+        (tmp_path / 'data/A01/new.spice').write_text('new source')
+    elif problem == 'wrong_root':
+        value = yaml.safe_load(config.read_text())
+        value['data_root'] = 'different-data'
+        config = tmp_path / 'different.yaml'
+        config.write_text(yaml.safe_dump(value))
+    elif problem == 'uncovered':
+        chip_path = tmp_path / 'chip.yaml'
+        chip = yaml.safe_load(chip_path.read_text())
+        chip['projects'].append(dict(team='B02', variant='A', quadrant='SE'))
+        chip_path.write_text(yaml.safe_dump(chip))
+    elif problem == 'incomplete':
+        state = json.loads((source_run / 'state.json').read_text())
+        state.pop('prepare_snapshot_sha256')
+        (source_run / 'state.json').write_text(json.dumps(state))
+    else:
+        (source_run / 'audit---0.log').write_text('changed after snapshot')
+    order = (tmp_path / 'order').read_bytes()
+    assert main(['prepare', '--config', str(config), '--run', str(target), '--import-prepare', str(source_run)]) == 1
+    assert not (target / 'state.json').exists()
+    assert not (target / '.lock').exists()
+    assert (tmp_path / 'order').read_bytes() == order
+
+
+def test_shared_prepare_covers_downloads_outside_source_chip_and_retains_audit_failures(tmp_path):
+    source_run, invoke = setup(tmp_path)
+    (tmp_path / 'data/B02').mkdir()
+    (tmp_path / 'data/B02/info.yaml').write_text('downloaded but not in source chip')
+    (tmp_path / 'data/download_manifest.json').write_text(json.dumps({
+        'projects': [{'team': 'A01'}, {'team': 'B02'}]}))
+    config_path = tmp_path / 'workflow.yaml'
+    config = yaml.safe_load(config_path.read_text())
+    config['commands']['audit'] = [[sys.executable, '-c', 'print("audit failed"); raise SystemExit(1)']]
+    config_path.write_text(yaml.safe_dump(config))
+    assert invoke('prepare') == 0
+    source = json.loads((source_run / 'prepare.json').read_text())
+    assert source['projects'] == ['A01', 'B02']
+    assert set(json.loads((source_run / 'state.json').read_text())['candidates']) == {'A01/info.yaml'}
+    chip = yaml.safe_load((tmp_path / 'chip.yaml').read_text())
+    chip['projects'] = [dict(team='B02', variant='A', quadrant='NW')]
+    (tmp_path / 'chip_b.yaml').write_text(yaml.safe_dump(chip))
+    config['chips'] = [dict(config='chip_b.yaml')]
+    config_path = tmp_path / 'workflow_b.yaml'
+    config_path.write_text(yaml.safe_dump(config))
+    target = tmp_path / 'run_b'
+    assert main(['prepare', '--config', str(config_path), '--run', str(target),
+                 '--import-prepare', str(source_run)]) == 0
+    state = json.loads((target / 'state.json').read_text())
+    assert set(state['candidates']) == {'B02/info.yaml'}
+    assert state['imported_prepare']['audit_steps']['audit---0']['returncode'] == 1
+    assert not (target / 'audit.csv').exists()
+    assert 'audit failed' in (target / 'imported-prepare/audit---0.log').read_text()
+    assert (tmp_path / 'order').read_text().splitlines().count('download') == 1
