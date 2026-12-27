@@ -3810,3 +3810,11 @@ advisory. Repeated imports use the normal prepare archival behavior, preserving
 previous imported artifacts under `prepare-before-N/imported-prepare`.
 Permit this option only with prepare. Older source runs without the completed
 export must run prepare once with the updated tools before they can be imported.
+
+
+Generated project DEF pins use one explicit `+ PORT` per pin rectangle,
+each with its existing layer/geometry and `+ FIXED ( 0 0 ) N` placement.
+Retain one logical PINS entry, net name, direction and use per terminal. This
+lets KLayout's DEF importer produce one label at each rectangle rather than
+one label for the entire multi-rectangle pin. Preserve absolute pin geometry,
+logical interface metadata, and Verilog/SPICE stub port counts.

@@ -388,3 +388,44 @@ def test_overlapping_output_bases_require_bare_interfaces(index):
     for forbidden in defaults:
         with pytest.raises(ConfigError, match='prohibited _OUT.*' + forbidden.split('[')[0]):
             resolve_layout_text_case(defaults, [*bases, forbidden], **kwargs)
+
+
+def test_project_def_uses_one_port_per_rectangle_and_klayout_labels_each(tmp_path):
+    import json
+    import shutil
+    import subprocess
+    from chipathon2026_integration.defparse import parse_def_text
+    mp, dp, lp = setup_files(tmp_path)
+    first = '+ LAYER Metal3 ( 349500 2040000 ) ( 350000 2040500 )'
+    six = '\n  '.join(f'+ LAYER Metal3 ( 349500 {2040000 + i * 1000} ) ( 350000 {2040500 + i * 1000} )' for i in range(6))
+    dp.write_text(dp.read_text().replace(first, six))
+    text, metadata = generate_project_def(mapping_path=mp, padring_def=dp, lef_paths=[lp], variant_code='D')
+    parsed = parse_def_text(text)
+    assert len(parsed.pins['reset_n_PU'].rects) == 6
+    assert text.count('+ PORT') == sum(len(pin['rectangles']) for pin in metadata['pins'])
+    klayout = shutil.which('klayout')
+    if klayout is None:
+        pytest.skip('KLayout is not installed')
+    project = tmp_path / 'project.def'
+    project.write_text(text)
+    output = tmp_path / 'labels.json'
+    script = tmp_path / 'read_labels.py'
+    script.write_text("""import pya, json
+ly = pya.Layout()
+ly.read(input_def)
+labels = []
+for layer in ly.layer_indexes():
+    for shape in ly.top_cell().shapes(layer).each():
+        if shape.is_text() and shape.text.string == 'reset_n_PU':
+            labels.append([shape.text.trans.disp.x * ly.dbu, shape.text.trans.disp.y * ly.dbu])
+with open(output_json, 'w') as stream:
+    json.dump(labels, stream)
+""")
+    subprocess.run([klayout, '-b', '-rd', f'input_def={project}', '-rd', f'output_json={output}', '-r', str(script)],
+                   check=True, capture_output=True, text=True)
+    labels = json.loads(output.read_text())
+    assert len(labels) == 6
+    expected = sorted([[(rect.x1 + rect.x2) / 2000, (rect.y1 + rect.y2) / 2000]
+                       for rect in parsed.pins['reset_n_PU'].rects])
+    for actual, wanted in zip(sorted(labels), expected):
+        assert actual == pytest.approx(wanted)

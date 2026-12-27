@@ -1130,3 +1130,8 @@ audit commands. It verifies the chip's current files against the shared
 import. Relevant changes or missing project coverage require refreshing the
 shared prepare. Stage still reviews files and validates the chip's projects.
 Older runs need one prepare with the updated tools to create the snapshot.
+
+Generated project DEFs put each pin rectangle in a separate `+ PORT`, retaining
+one logical pin/net. KLayout then creates a pin-name label on every rectangle.
+Regenerate and reload the project DEF to see the additional labels; logical
+Verilog/SPICE interfaces and rectangle coordinates are unchanged.

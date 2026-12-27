@@ -445,8 +445,10 @@ def generate_project_def(
         lines.append(f"- {pin['name']} + NET {pin['name']} + DIRECTION {pin['direction']} + USE {pin['use']}")
         for item in pin["rects"]:
             rect = item.local
-            lines.append(f"  + LAYER {rect.layer} ( {rect.x1} {rect.y1} ) ( {rect.x2} {rect.y2} )")
-        lines.append("  + FIXED ( 0 0 ) N ;")
+            lines.append("  + PORT")
+            lines.append(f"    + LAYER {rect.layer} ( {rect.x1} {rect.y1} ) ( {rect.x2} {rect.y2} )")
+            lines.append("    + FIXED ( 0 0 ) N")
+        lines.append("  ;")
     lines.append("END PINS")
 
     blockage_rects = [
