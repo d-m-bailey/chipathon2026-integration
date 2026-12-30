@@ -7,6 +7,8 @@
 # Uses only Python's standard library plus KLayout's built-in pya module.
 
 import json
+import importlib.util
+from pathlib import Path
 import re
 import traceback
 import xml.etree.ElementTree as ET
@@ -300,6 +302,14 @@ def _containment_errors(layout, top, boundary):
     return errors
 
 
+def _zero_area_errors(layout):
+    script = Path(__file__).resolve().parents[2] / 'scripts/find_zero_area.py'
+    spec = importlib.util.spec_from_file_location('chipathon_find_zero_area', script)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return ['zero-area geometry: ' + diagnostic for diagnostic in module.zero_area_diagnostics(layout)]
+
+
 def inspect(gds_path, top_name, layer_properties, std_cell_lefs):
     layout = pya.Layout()
     layout.read(gds_path)
@@ -348,6 +358,7 @@ def inspect(gds_path, top_name, layer_properties, std_cell_lefs):
         "boundary_error": boundary_error,
         "containment_checked": bbox is not None,
         "containment_errors": _containment_errors(layout, cell, bbox),
+        "zero_area_errors": _zero_area_errors(layout),
         "width_um": boundary[2] - boundary[0] if boundary else None,
         "height_um": boundary[3] - boundary[1] if boundary else None,
         "text_counts": text_counts,

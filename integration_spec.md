@@ -3818,3 +3818,21 @@ Retain one logical PINS entry, net name, direction and use per terminal. This
 lets KLayout's DEF importer produce one label at each rectangle rather than
 one label for the entire multi-rectangle pin. Preserve absolute pin geometry,
 logical interface metadata, and Verilog/SPICE stub port counts.
+
+
+### Zero-area GDS geometry audit
+
+Include `scripts/find_zero_area.py` in every project GDS audit. Reuse its
+zero-area detection against the layout already loaded by the KLayout helper,
+without a second GDS read or separate KLayout process. Inspect every cell and
+layer (including unreferenced cells) once per owning shape; detect boxes,
+polygons, and paths whose area is zero, excluding text. Logs identify each
+shape's layer/datatype, owning cell, type and local coordinates in microns
+(and path width/points). Keep the script's standalone file-checking CLI.
+
+Zero-area geometry is an audit error even without `--strict`; prepare remains
+advisory and staging audit failures block validation/build. Keep one concise
+zero-area summary per project in CSV errors while preserving all detailed
+diagnostics in audit logs. Changing the checker invalidates cached audit
+results, independently of DRC/LVS caches. Existing physical-size measurements
+and PR_bndry containment checks remain separate.

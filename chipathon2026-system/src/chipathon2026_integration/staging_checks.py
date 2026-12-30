@@ -293,7 +293,8 @@ def validate_projects(config, staging, run, state, values, report):
     code = {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
             for path in (Path(__file__), Path(__file__).with_name('gds_project_audit.py'),
                          Path(__file__).with_name('klayout_gds_inspect.py'),
-                         Path(__file__).with_name('workflow_check.py'))}
+                         Path(__file__).with_name('workflow_check.py'),
+                         Path(__file__).resolve().parents[2] / 'scripts/find_zero_area.py')}
 
     def check(record):
         team = record.team
@@ -382,7 +383,7 @@ def validate_projects(config, staging, run, state, values, report):
                           if name == 'staging_checks.py' or
                           (phase == 'audit' and name in ('gds_project_audit.py', 'klayout_gds_inspect.py', 'source_port_audit.py',
                                                        'fullchip_lvs.py', 'virtual_def.py', 'constants.py', 'lvs.py',
-                                                       'defparse.py', 'package_lvs.py', 'signal_names.py')) or
+                                                       'defparse.py', 'package_lvs.py', 'signal_names.py', 'find_zero_area.py')) or
                           (phase == 'drc' and name == 'workflow_check.py')}
             payload = {'files': project_files,
                        'commands': templates, 'pdk': pdk_files, 'code': phase_code, 'tools': tools}

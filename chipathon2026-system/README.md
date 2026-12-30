@@ -1135,3 +1135,9 @@ Generated project DEFs put each pin rectangle in a separate `+ PORT`, retaining
 one logical pin/net. KLayout then creates a pin-name label on every rectangle.
 Regenerate and reload the project DEF to see the additional labels; logical
 Verilog/SPICE interfaces and rectangle coordinates are unchanged.
+
+The GDS audit also runs the zero-area check from `scripts/find_zero_area.py`
+on the already loaded layout. It checks all cells/layers for zero-area boxes,
+polygons and paths, excluding text. Shape details go to the audit log; CSV
+errors contain one summary per affected project. These errors block staging
+validation; prepare still completes with audit warnings.

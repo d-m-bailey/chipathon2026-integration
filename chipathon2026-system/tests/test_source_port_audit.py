@@ -99,7 +99,7 @@ def test_duplicate_source_ports_are_errors(tmp_path):
     assert any('duplicate ports: VSS' in value for value in errors(tmp_path,[Pin('VSS','ground')]))
 
 
-@pytest.mark.parametrize("failure", ["source", "geometry", "text"])
+@pytest.mark.parametrize("failure", ["source", "geometry", "text", "zero_area"])
 def test_audit_interface_or_containment_failure_is_fatal_without_strict(tmp_path, monkeypatch, failure, capsys):
     from collections import OrderedDict
     from chipathon2026_integration import gds_project_audit as audit
@@ -122,17 +122,25 @@ pins:
     monkeypatch.setattr(audit,'inspect_gds',lambda **kwargs: audit.GdsInspection(
         10,10,OrderedDict((name,1) for name in ('VDD','wrong_signal' if failure == 'text' else 'signal','VSS')),
         computed_width_um=10,computed_height_um=10,block_type='analog',
-        containment_errors=[f'geometry outside PR_bndry on layer 81/0: cell=child_{i} shape=box local bbox (0,0)-(10,10)' for i in range(3)] if failure == 'geometry' else []))
+        containment_errors=[f'geometry outside PR_bndry on layer 81/0: cell=child_{i} shape=box local bbox (0,0)-(10,10)' for i in range(3)] if failure == 'geometry' else [],
+        zero_area_errors=[f'zero-area geometry: Cell: degenerate_{i} | Type: PATH' for i in range(2)] if failure == 'zero_area' else []))
     report=tmp_path/'download.report'
     report.write_text('placeholder')
     output=tmp_path/'audit.csv'
     args = [str(report), '-o', str(output)] + (['--strict'] if failure == 'text' else [])
     assert audit.main(args) == 1
     message = {'source': 'extra ports: EXTRA', 'geometry': 'geometry outside PR_bndry',
-               'text': "unmatched layout text: 'wrong_signal'"}[failure]
+               'text': "unmatched layout text: 'wrong_signal'", 'zero_area': 'zero-area geometry'}[failure]
     assert message in output.read_text()
     displayed = capsys.readouterr().out
     assert message in displayed
+    if failure == 'zero_area':
+        import csv
+        with output.open(newline='') as handle:
+            csv_errors = next(csv.DictReader(handle))['errors']
+        assert csv_errors.count('zero-area geometry') == 1
+        assert 'degenerate_' not in csv_errors
+        assert 'degenerate_0' in displayed and 'degenerate_1' in displayed
     if failure == 'geometry':
         import csv
         with output.open(newline='') as handle:

@@ -301,3 +301,33 @@ def test_parallel_audit_preserves_csv_and_combined_log(tmp_path):
     assert {event['team'] for event in events if event['status'] == 'auditing'} == {'A01', 'B02'}
     assert [event['status'] for event in events[:2]] == ['auditing', 'auditing']
     assert len({event['worker'] for event in events}) == 2
+
+
+@pytest.mark.parametrize('kind', ['box', 'polygon', 'path', 'text'])
+def test_gds_audit_zero_area_checker_scans_all_cells_but_ignores_text(tmp_path, kind):
+    gds, lef = _write_measurement_inputs(tmp_path, 'empty')
+    script = tmp_path / 'add_shape.py'
+    script.write_text('''import pya
+layout = pya.Layout()
+layout.read(gds_file)
+cell = layout.create_cell('unreferenced_zero_area')
+layer = layout.layer(81, 0)
+shapes = {'box': pya.Box(1000,2000,1000,4000),
+          'polygon': pya.Polygon([pya.Point(1000,2000),pya.Point(3000,4000),pya.Point(1000,4000),pya.Point(3000,2000)]),
+          'path': pya.Path([pya.Point(1000,2000),pya.Point(3000,2000)],0),
+          'text': pya.Text('label', pya.Trans(1000,2000))}
+cell.shapes(layer).insert(shapes[shape_kind])
+layout.write(gds_file)
+''')
+    subprocess.run([KLAYOUT, '-b', '-rd', f'gds_file={gds}', '-rd', f'shape_kind={kind}', '-r', str(script)],
+                   check=True, capture_output=True, text=True)
+    inspection = gds_project_audit.inspect_gds(
+        klayout_exe=KLAYOUT, helper_script=Path(__file__).parents[1] / 'scripts/klayout_gds_inspect.py',
+        gds_path=gds, top_cell='TOP', layer_properties=tmp_path / 'layers.lyp', std_cell_lefs=[lef])
+    if kind == 'text':
+        assert inspection.zero_area_errors == []
+    else:
+        assert len(inspection.zero_area_errors) == 1
+        error = inspection.zero_area_errors[0]
+        assert 'Layer 81/0' in error and 'Cell: unreferenced_zero_area' in error
+        assert 'Type:' in error and '(1.0000, 2.0000)' in error

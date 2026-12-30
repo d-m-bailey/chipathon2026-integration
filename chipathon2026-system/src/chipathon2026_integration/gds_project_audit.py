@@ -198,6 +198,7 @@ class GdsInspection:
     computed_error: str | None = None
     boundary_error: str | None = None
     containment_errors: list[str] = field(default_factory=list)
+    zero_area_errors: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -618,6 +619,7 @@ def inspect_gds(
             computed_error=payload.get("computed_error"),
             boundary_error=payload.get("boundary_error"),
             containment_errors=payload.get("containment_errors", []),
+            zero_area_errors=payload.get("zero_area_errors", []),
         )
 
 
@@ -838,6 +840,8 @@ def print_inspection_diagnostics(
         f"{format_um(inspection.computed_height_um)} um"
     )
 
+    print(f'{team}: zero-area non-text shapes: {len(inspection.zero_area_errors)}')
+
     if quiet_text:
         return
 
@@ -906,6 +910,7 @@ def row_for_project(
             if inspection.boundary_error:
                 print(f"{record.team}: ERROR: {inspection.boundary_error}", file=sys.stderr)
             project_errors.extend(inspection.containment_errors)
+            project_errors.extend(inspection.zero_area_errors)
             if inspection.computed_error:
                 project_errors.append(
                     f"computed content size unavailable: {inspection.computed_error}"
@@ -946,11 +951,16 @@ def row_for_project(
 
     csv_errors = []
     containment_reported = False
+    zero_area_reported = False
     for error in project_errors:
         if error.startswith('geometry outside PR_bndry'):
             if not containment_reported:
                 csv_errors.append('geometry outside PR_bndry (see audit log for shape details)')
                 containment_reported = True
+        elif error.startswith('zero-area geometry'):
+            if not zero_area_reported:
+                csv_errors.append('zero-area geometry (see audit log for shape details)')
+                zero_area_reported = True
         else:
             csv_errors.append(error)
     row = {
@@ -1184,7 +1194,7 @@ def main(argv: list[str] | None = None) -> int:
         for team, error in project_errors:
             print(f"  {team}: {error}")
 
-    if project_errors and (args.strict or any(error.startswith(('source netlist', 'geometry outside PR_bndry')) for _, error in project_errors)):
+    if project_errors and (args.strict or any(error.startswith(('source netlist', 'geometry outside PR_bndry', 'zero-area geometry')) for _, error in project_errors)):
         return 1
     return 0
 
