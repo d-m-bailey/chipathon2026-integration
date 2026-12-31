@@ -926,7 +926,7 @@ def _instance_connections(connections: dict[str, str]) -> str:
         else:
             expression = "{" + ", ".join(indexed_nets) + "}"
         rendered.append(f".{port}({expression})")
-    return ", ".join(rendered)
+    return ",\n    ".join(rendered)
 
 
 def write_top_verilog(
@@ -970,12 +970,12 @@ def write_top_verilog(
     ], ");"]
     lines.extend(_verilog_declarations("inout", physical_ports))
     lines.extend(_verilog_declarations("wire", (name for name in all_nets if name not in physical_ports)))
-    ring_connections = ", ".join(f".{port}({net})" for port, net in sorted(padring_connections.items()))
-    lines.append(f"  {chip.name}_padring PADRING ({ring_connections});")
+    ring_connections = ",\n    ".join(f".{port}({net})" for port, net in sorted(padring_connections.items()))
+    lines.append(f"  {chip.name}_padring PADRING (\n    {ring_connections}\n  );")
     for placement in placements:
         team = placement.artifacts.request.team
         connections = _instance_connections(project_connections[team])
-        lines.append(f"  {placement.integrated_top} {team}_PROJECT ({connections});")
+        lines.append(f"  {placement.integrated_top} {team}_PROJECT (\n    {connections}\n  );")
     lines.extend(["endmodule", ""])
     path.write_text("\n".join(lines), encoding="utf-8")
 

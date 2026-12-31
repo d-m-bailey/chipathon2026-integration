@@ -353,8 +353,8 @@ def write_canonical_verilog(
             connection_map["VDD"] = vdd_net[slot]
         if "DVDD" in ports and "DVDD" not in connection_map:
             connection_map["DVDD"] = dvdd_net[slot]
-        connections = ", ".join(f".{terminal}({net})" for terminal, net in connection_map.items())
-        lines.append(f"  {comp.macro} {slot} ({connections});")
+        connections = ",\n    ".join(f".{terminal}({net})" for terminal, net in connection_map.items())
+        lines.append(f"  {comp.macro} {slot} (\n    {connections}\n  );")
 
     pad_components = {
         slot: design.components[slot]
@@ -383,7 +383,7 @@ def write_canonical_verilog(
             connection_map["VDD"] = vdd_net[nearest_slot]
         if "DVDD" in macro.pins:
             connection_map["DVDD"] = dvdd_net[nearest_slot]
-        connections = ", ".join(f".{terminal}({net})" for terminal, net in connection_map.items())
-        lines.append(f"  {comp.macro} {instance} ({connections});")
+        connections = ",\n    ".join(f".{terminal}({net})" for terminal, net in connection_map.items())
+        lines.append(f"  {comp.macro} {instance} (\n    {connections}\n  );")
     lines.extend(["endmodule", ""])
     output_path.write_text("\n".join(lines), encoding="utf-8")

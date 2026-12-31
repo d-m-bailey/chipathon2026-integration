@@ -1141,3 +1141,6 @@ on the already loaded layout. It checks all cells/layers for zero-area boxes,
 polygons and paths, excluding text. Shape details go to the audit log; CSV
 errors contain one summary per affected project. These errors block staging
 validation; prepare still completes with audit warnings.
+
+Generated full-chip, padring and LVS-wrapper Verilog puts module ports and
+multiport instance connections on separate lines for readability.

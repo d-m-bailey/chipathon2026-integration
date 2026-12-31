@@ -57,6 +57,8 @@ def test_renamed_verilog_wrapper_preserves_ansi_port_interfaces(tmp_path: Path):
     assert "output [3:0] result;" in text
     assert "inout VSS;" in text
     assert ".data(data)" in text
+    assert "module A01_core (\n  data,\n  enable,\n  result,\n  VSS\n);" in text
+    assert "wrapped_project (\n    .data(data),\n    .enable(enable),\n    .result(result),\n    .VSS(VSS)\n  );" in text
     assert "inout data" not in text
 
 
@@ -641,7 +643,7 @@ def test_generates_hierarchical_configs_and_renamed_top_wrapper(tmp_path: Path):
         "$B02_ROOT/designs/libs/core_analog/B02_core/B02_core.gds"
     )
     wrapper = output / "wrappers/A01.v"
-    assert "module A01_core (a);" in wrapper.read_text(encoding="utf-8")
+    assert "module A01_core (\n  a\n);" in wrapper.read_text(encoding="utf-8")
     assert len(manifest["wrappers"]) == 1
     environment = manifest["environment"]
     assert "A01_ROOT" not in environment

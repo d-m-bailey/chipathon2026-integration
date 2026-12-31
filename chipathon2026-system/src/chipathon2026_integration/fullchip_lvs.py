@@ -1314,16 +1314,16 @@ def _write_wrapper(path: Path, integrated: str, source: str, source_files: Itera
     if language == "verilog":
         path = path.with_suffix(".v")
         ports = [item[0] for item in interface]
-        connections = ", ".join(f".{port}({port})" for port in ports)
+        connections = ",\n    ".join(f".{port}({port})" for port in ports)
         declarations = []
         for port, direction, signed, packed in interface:
             modifiers = " signed" if signed else ""
             dimension = f" {packed}" if packed else ""
             declarations.append(f"  {direction}{modifiers}{dimension} {port};")
         path.write_text(
-            f"module {integrated} ({', '.join(ports)});\n"
+            f"module {integrated} (\n  " + ",\n  ".join(ports) + "\n);\n"
             + "\n".join(declarations)
-            + f"\n  {source} wrapped_project ({connections});\nendmodule\n",
+            + f"\n  {source} wrapped_project (\n    {connections}\n  );\nendmodule\n",
             encoding="utf-8",
         )
     else:

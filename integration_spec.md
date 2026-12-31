@@ -3836,3 +3836,11 @@ zero-area summary per project in CSV errors while preserving all detailed
 diagnostics in audit logs. Changing the checker invalidates cached audit
 results, independently of DRC/LVS caches. Existing physical-size measurements
 and PR_bndry containment checks remain separate.
+
+
+Generated Verilog module port lists and multiport named instance connections
+use one port/connection per line, indented with commas between entries and
+closing `);` on its own line. Apply to full-chip top, padring I/O/support
+instances, project instances, and generated LVS wrappers. Preserve existing
+port ordering, names, bus grouping, directions and connectivity. Compact
+single-port extra-device instances remain acceptable.
