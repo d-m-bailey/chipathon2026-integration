@@ -104,7 +104,7 @@ def _logo_manifest(integration_yaml, logos_gds):
         {'cell': cell, 'x_um': x, 'y_um': y} for cell, x, y in [
             ('IEEE_LOGO', 25, 25), ('ORI_LOGO', 25, 2810),
             ('SSCS_LOGO', 2810, 25), ('ID_26' + match.group(1), 2810, 2810),
-            ('DUMMY_NMOS_3p3', 30, 250)]]}
+            ('CHIPATHON_EXTRA', 30, 250)]]}
 
 
 def _inspection_manifest(artifacts) -> dict:

@@ -452,7 +452,7 @@ def test_logo_manifest_uses_yaml_suffix(tmp_path):
         {'cell': 'ORI_LOGO', 'x_um': 25, 'y_um': 2810},
         {'cell': 'SSCS_LOGO', 'x_um': 2810, 'y_um': 25},
         {'cell': 'ID_2613', 'x_um': 2810, 'y_um': 2810},
-        {'cell': 'DUMMY_NMOS_3p3', 'x_um': 30, 'y_um': 250}]
+        {'cell': 'CHIPATHON_EXTRA', 'x_um': 30, 'y_um': 250}]
     with pytest.raises(ConfigError, match='filename must end in two digits'):
         _logo_manifest(Path('chip.yaml'), library)
 
@@ -490,7 +490,7 @@ assert [cell.name for cell in check.top_cells()] == ['SSCS_2026_01']
 public = check.cell('SSCS_2026_01')
 assert [check.cell(item.cell_index).name for item in public.each_inst()] == ['SSCS_2026_01_lvs']
 children = {{check.cell(item.cell_index).name: item for item in check.cell('SSCS_2026_01_lvs').each_inst()}}
-assert set(children) == {{'IEEE_LOGO', 'ORI_LOGO', 'SSCS_LOGO', 'ID_2601', 'DUMMY_NMOS_3p3'}}
+assert set(children) == {{'IEEE_LOGO', 'ORI_LOGO', 'SSCS_LOGO', 'ID_2601', 'CHIPATHON_EXTRA'}}
 for placement in spec['placements']:
     item = children[placement['cell']]
     assert item.trans.disp.x == placement['x_um'] * 1000

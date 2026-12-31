@@ -992,7 +992,7 @@ Full-chip assembly adds cells from `art/CHIPATHON_2026_LOGOS.gds` directly to th
 `SSCS_2026_01.yaml` selects `ID_2601`). Missing cells fail explicitly. Override
 the library with `--logos-gds` if needed. Library changes invalidate chip caches.
 
-Full-chip assembly also places `DUMMY_NMOS_3p3` at (30,250) µm under `_lvs`.
+Full-chip assembly also places `CHIPATHON_EXTRA` at (30,250) µm under `_lvs`.
 The full-chip padring Verilog adds `dummy_nmos_3v3 nmos_1 (.VSS(VSS));` and
 connects a declared `VSS` wire to the existing primary ground node. Supply the
 matching SPICE subcircuit through the LVS_ROOT technology configuration.

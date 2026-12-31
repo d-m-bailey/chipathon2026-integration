@@ -3428,7 +3428,7 @@ instances and placement. Include the logo specification in GDS assembly metadata
 and its library hash in integration provenance and workflow chip freshness.
 Invalidate previously cached assemblies with the older logo hierarchy when introducing this change.
 
-Also instantiate the logo library's DUMMY_NMOS_3p3 cell directly beneath
+Also instantiate the logo library's CHIPATHON_EXTRA cell directly beneath
 `<chip>_lvs` at origin (30,250) microns before fill, with supporting hierarchy
 preserved. Full-chip padring Verilog declares `wire VSS;`, assigns VSS to the
 same primary ground node used by its existing ground-island assignments, and

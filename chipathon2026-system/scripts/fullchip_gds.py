@@ -248,7 +248,7 @@ def validate_lvs_logos(layout, chip_name):
         raise RuntimeError('LVS cell must contain exactly one chip ID logo')
     for name, x, y in [('IEEE_LOGO', 25, 25), ('ORI_LOGO', 25, 2810),
                        ('SSCS_LOGO', 2810, 25), (ids[0], 2810, 2810),
-                       ('DUMMY_NMOS_3p3', 30, 250)]:
+                       ('CHIPATHON_EXTRA', 30, 250)]:
         matches = [item for item in children if layout.cell(item.cell_index).name == name]
         if len(matches) != 1 or matches[0].trans != pya.Trans(
                 int(round(x / layout.dbu)), int(round(y / layout.dbu))):
