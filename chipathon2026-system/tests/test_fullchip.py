@@ -533,10 +533,10 @@ def test_fullchip_dummy_nmos_uses_existing_primary_ground(tmp_path, monkeypatch)
     assert text.count('wire VSS;') == 1
     assert text.count('assign VSS = W01;') == 1
     assert 'assign N01 = W01;' in text
-    assert text.count('dummy_nmos_3v3 nmos_1 (.VSS(VSS));') == 1
+    assert text.count('CHIPATHON_EXTRA dummy_1 (.VSS(VSS));') == 1
     outputs.write_canonical_verilog(path, tmp_path / 'ring.def', tmp_path / 'map.yaml',
                                     tmp_path / 'ring.cfg', [])
-    assert 'dummy_nmos_3v3' not in path.read_text()
+    assert 'CHIPATHON_EXTRA' not in path.read_text()
     assert 'wire VSS;' not in path.read_text()
 
 

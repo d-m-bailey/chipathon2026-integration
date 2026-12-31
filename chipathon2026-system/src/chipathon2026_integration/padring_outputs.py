@@ -324,7 +324,7 @@ def write_canonical_verilog(
     ))
     if add_dummy_nmos:
         lines.append(f"  assign VSS = {primary_vss};")
-        lines.append("  dummy_nmos_3v3 nmos_1 (.VSS(VSS));")
+        lines.append("  CHIPATHON_EXTRA dummy_1 (.VSS(VSS));")
     for island in vss_islands:
         if island != primary_vss:
             lines.append(f"  assign {island} = {primary_vss};")

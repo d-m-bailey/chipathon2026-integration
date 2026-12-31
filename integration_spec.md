@@ -3432,7 +3432,7 @@ Also instantiate the logo library's CHIPATHON_EXTRA cell directly beneath
 `<chip>_lvs` at origin (30,250) microns before fill, with supporting hierarchy
 preserved. Full-chip padring Verilog declares `wire VSS;`, assigns VSS to the
 same primary ground node used by its existing ground-island assignments, and
-instantiates exactly `dummy_nmos_3v3 nmos_1 (.VSS(VSS));`. Use the existing
+instantiates exactly `CHIPATHON_EXTRA dummy_1 (.VSS(VSS));`. Use the existing
 primary-ground selection rather than hardcoding a pad or floating net. This
 extra instance is enabled for full-chip padring generation only; standalone
 project padframe netlists do not acquire a device absent from their layouts.
