@@ -3844,3 +3844,13 @@ closing `);` on its own line. Apply to full-chip top, padring I/O/support
 instances, project instances, and generated LVS wrappers. Preserve existing
 port ordering, names, bus grouping, directions and connectivity. Compact
 single-port extra-device instances remain acceptable.
+
+
+Normalize R-prefixed `rm1`, `rm2`, `rm3`, and `rm4` source instances to
+X-prefixed subcircuit instances, ignoring model case. Support two terminals
+and an optional third terminal; preserve every terminal and model spelling.
+Use the existing resistor W/L to r_width/r_length parameter-key normalization,
+preserving values and already normalized parameters. Do not convert other rm
+models or reconvert X instances. Retain the three-terminal requirement for
+ppolyf_u/ppolyf_u_1k. Track rm conversion counts/subcircuits separately, and
+apply through the existing generated-source copying/config rewriting flow.

@@ -1352,3 +1352,20 @@ def test_missing_project_netlist_forces_extraction_before_lvs(tmp_path, monkeypa
         ['set_lvs_env.py', 'run_extract', 'run_full_lvs', 'check_extraction'])
     if not extraction_status:
         assert calls[2][1] == ['--noextract', str(config)]
+
+
+@pytest.mark.parametrize('model', ['rm1', 'rm2', 'rm3', 'rm4', 'RM2'])
+@pytest.mark.parametrize('third', ['', ' VSS', ' VDD'])
+def test_rm_resistors_convert_to_x_with_original_nodes_and_model(model, third):
+    text = f'.subckt core a b VSS VDD\nR6 a b{third} {model} W=2u L=10u m=3\n.ends\n'
+    expected = f'.subckt core a b VSS VDD\nXR6 a b{third} {model} r_width=2u r_length=10u m=3\n.ends\n'
+    result, updates = _normalize_legacy_lvs_devices(text)
+    assert result == expected
+    assert updates['rm_devices'] == {'instances_changed': 1, 'subcircuits_updated': ['core']}
+    assert _normalize_legacy_lvs_devices(result)[0] == result
+
+
+@pytest.mark.parametrize('model', ['rm0', 'rm5', 'rm20', 'rm2_other', 'ppolyf_u'])
+def test_rm_conversion_does_not_match_other_models_or_two_terminal_poly(model):
+    text = f'R6 a b {model} r_width=2u r_length=10u\n'
+    assert _normalize_legacy_lvs_devices(text)[0] == text
